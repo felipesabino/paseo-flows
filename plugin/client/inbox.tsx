@@ -84,6 +84,7 @@ function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId:
   const [text, setText] = useState("");
   const { run, err, busy } = useAct();
   const gate = f.nodes[a.nodeId]?.spec.kind === "gate";
+  const select = gate && !!f.nodes[a.nodeId].spec.select;
   const blocked = gate && openBlockers(f).length > 0;
   const attempt = f.attempts[a.attemptId];
   const choice = picks.join(", ") || undefined;
@@ -92,8 +93,21 @@ function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId:
   return (
     <Card testID={`inbox-${f.id}-${a.id}`}>
       <T size="sm" muted>{`${f.id} › ${a.nodeId}${attempt ? ` · attempt ${attempt.n} · agent ${attempt.agentId ?? "?"}` : ""} · question v${a.version}`}</T>
-      <T bold>{gate ? `Approval: ${a.question}` : a.question}</T>
-      {gate ? (
+      <T bold>{select ? `Selection: ${a.question}` : gate ? `Approval: ${a.question}` : a.question}</T>
+      {select ? (
+        <>
+          <T size="sm" muted>Candidates by blind label. Compare them in the flow first. Your pick is the only way a candidate goes on: a separate seat then verifies it.</T>
+          <View accessibilityRole="radiogroup" style={{ gap: 6 }}>
+            {a.options.filter((o) => o !== "Reject").map((o) => <Option key={o} label={`Candidate ${o}`} checked={picks[0] === o} onPress={() => setPicks(picks[0] === o ? [] : [o])} />)}
+          </View>
+          <Field label="Note (optional)" value={text} onChange={setText} multiline />
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Btn label={picks[0] ? `Pick ${picks[0]}` : "Pick a candidate"} primary disabled={!picks[0] || busy} onPress={() => send(picks[0])} />
+            <Btn label="No winner" disabled={busy} onPress={() => send("Reject")} />
+            <Btn label="Compare in flow" onPress={() => onOpenFlow(f.id)} />
+          </View>
+        </>
+      ) : gate ? (
         <>
           {blocked ? <T>{f.nodes[a.nodeId].reason ?? "Release blocked."}</T> : null}
           <Field label="Note (optional)" value={text} onChange={setText} multiline />

@@ -12,6 +12,7 @@ import { WaitPanel } from "./wait";
 import { Reconcile } from "./reconcile";
 import type { Report } from "../shared/report";
 import { DevPermissionRpc, DevTurnRpc } from "../shared/rpc";
+import { blinded, roleOf } from "../shared/templates";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, pinnedProfile, Row, Section, StatusLabel, T, useAct, useUi } from "./ui";
 
 const FOLLOW_UPS = ["Summarize what changed since your last report.", "Show the primary source for each claim.", "Stop and report what you have now."];
@@ -28,6 +29,7 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
   const open = Object.values(f.actions).find((a) => a.nodeId === id && a.status === "open");
   const perms = openPermissions(f, id);
   const closedPerms = Object.values(f.actions).filter((a) => a.nodeId === id && a.permission && a.status !== "open");
+  const blind = blinded(f, id);
   return (
     <View style={{ gap: 12 }} testID="inspector">
       <View style={{ gap: 4 }}>
@@ -37,8 +39,10 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
         {n.reason ? <T muted>{n.reason}</T> : null}
         {n.spec.forkOf ? <T size="sm" muted>{`Forked from ${n.spec.forkOf}. The fork edge is history: it never blocks scheduling.`}</T> : null}
         {n.spec.needs.length ? <T size="sm" muted>{`Waits on ${n.spec.needs.map((d) => `${d} (${f.nodes[d]?.status})`).join(", ")}`}</T> : null}
-        {seat ? <T size="sm" muted>{`Usage: ${usageLong(n.usage)}`}</T> : null}
-        {seat ? <T size="sm" muted>{p ? `Profile ${p.id} v${p.v} · ${p.provider}${p.model ? ` ${p.model}` : ""} · ${p.role} · ${p.access}` : `Profile ${n.spec.profile}`}</T> : null}
+        {seat ? <T size="sm" muted>{`Usage: ${blind ? (usageShort(n.usage) ? `${usageShort(n.usage)} tokens` : "none yet") : usageLong(n.usage)}`}</T> : null}
+        {seat && n.spec.role ? <T size="sm" muted>{`Role ${n.spec.role} · ${f.plan.template ?? "hand-made plan"}`}</T> : null}
+        {blind ? <T size="sm" muted>Candidate: profile, provider and model stay hidden, and follow-up and fork are off, until you pick a winner.</T>
+          : seat ? <T size="sm" muted>{p ? `Profile ${p.id} v${p.v} · ${p.provider}${p.model ? ` ${p.model}` : ""} · ${p.role} · ${p.access}` : `Profile ${n.spec.profile}`}</T> : null}
       </View>
       {n.spec.kind === "adapter" ? <WaitPanel f={f} n={n} /> : null}
       {seat && n.status === "unknown" && attempts.at(-1) ? <Reconcile f={f} opKey={attempts.at(-1)!.opKey} what={attempts.at(-1)!.via === "send" ? "message" : "launch"} needsAgent={attempts.at(-1)!.via === "launch"} /> : null}
@@ -46,8 +50,8 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
       {open && !open.permission ? <Card><T>{`${id} asked: ${open.question}`}</T><Btn label="Answer in Inbox" primary onPress={onGoInbox} /></Card> : null}
       {seat ? (
         <Row>
-          <Btn label="Follow up" selected={mode === "follow"} onPress={() => setMode(mode === "follow" ? "none" : "follow")} disabled={!agentId} />
-          <Btn label="Fork" selected={mode === "fork"} onPress={() => setMode(mode === "fork" ? "none" : "fork")} />
+          <Btn label="Follow up" selected={mode === "follow"} onPress={() => setMode(mode === "follow" ? "none" : "follow")} disabled={!agentId || blind} />
+          <Btn label="Fork" selected={mode === "fork"} onPress={() => setMode(mode === "fork" ? "none" : "fork")} disabled={blind} />
           {!snap.dry && agentId && (typeof AgentChat === "function" || typeof AgentChat === "object") ? <Btn label={mode === "chat" ? "Hide conversation" : "Show conversation"} onPress={() => setMode(mode === "chat" ? "none" : "chat")} /> : null}
           {!snap.dry && agentId && navigation ? <Btn label="Open in Paseo" onPress={() => navigation.openAgent({ agentId })} /> : null}
         </Row>
@@ -60,7 +64,7 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
       {seat ? (
         <Section title={`Attempts (${attempts.length})`}>
           {attempts.length ? attempts.map((a) => (
-            <T key={a.id} size="sm">{`#${a.n} via ${a.via} · ${a.profile} · agent ${a.agentId ?? "not started"} · ${a.result ? `${a.result.kind}${a.result.detail ? `: ${a.result.detail}` : ""}` : "no result yet"}${a.text ? ` · sent "${a.text}"` : ""}${a.usage ? ` · ${usageShort(a.usage)} tokens` : ""}${a.reportVia ? ` · reported via ${a.reportVia === "tool" ? "flow_report tool" : "flow-report block"}` : ""}`}</T>
+            <T key={a.id} size="sm">{`#${a.n} via ${a.via} · ${blind ? "profile hidden" : a.profile} · agent ${a.agentId ?? "not started"} · ${a.result ? `${a.result.kind}${a.result.detail ? `: ${a.result.detail}` : ""}` : "no result yet"}${a.text ? ` · sent "${a.text}"` : ""}${a.usage ? ` · ${usageShort(a.usage)} tokens` : ""}${a.reportVia ? ` · reported via ${a.reportVia === "tool" ? "flow_report tool" : "flow-report block"}` : ""}`}</T>
           )) : <T size="sm" muted>Not launched yet.</T>}
           {closedPerms.map((a) => <T key={a.id} size="sm" muted>{`${a.question.replace("Waiting for permission: ", "Permission ")} · ${a.resolution ?? a.status}`}</T>)}
         </Section>
@@ -75,6 +79,8 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
               <T>{x.claim}</T>
               <T size="sm" muted>{`Sources: ${x.sources.join(", ") || "none"}`}</T>
               {x.limits ? <T size="sm" muted>{`Limits: ${x.limits}`}</T> : null}
+              {x.repro ? <T size="sm" muted mono>{`$ ${x.repro} · expected ${x.expected ?? "?"} · actual ${x.actual ?? "?"}`}</T> : null}
+              {x.verdict ? <T size="sm" bold>{`Verdict: ${x.verdict}`}</T> : null}
             </Card>
           )) : <T size="sm" muted>No findings yet.</T>}
         </Section>
@@ -125,7 +131,37 @@ function Fork({ f, id, onDone }: { f: Flow; id: string; onDone: () => void }) {
   );
 }
 
-const PRESETS: { label: string; report: (id: string) => Report }[] = [
+type Preset = { label: string; report: (id: string, f: Flow) => Report };
+const check = (id: string, ok: boolean) => ({ id: `F-${id}-1`, claim: ok ? `${id}: the same checks pass` : `${id}: the edge case still fails`, sources: [], repro: "npm test -- parser", expected: "all pass", actual: ok ? "all pass" : "1 failed: empty input" });
+/** Dry-run presets per template role: candidates, judge, verifier, reviewers and the reproducer. */
+const ROLE_PRESETS: Record<string, Preset[]> = {
+  candidate: [
+    { label: "Candidate: checks pass", report: (id) => ({ status: "done", summary: `${id} handles empty input with a guard in parse().`, findings: [check(id, true)] }) },
+    { label: "Candidate: a check fails", report: (id) => ({ status: "done", summary: `${id} rewrote the tokenizer; one edge case still fails.`, findings: [check(id, false)] }) },
+  ],
+  judge: [{ label: "Judge: scores", report: (_id, f) => {
+    const cands = Object.values(f.nodes).find((n) => n.spec.select)?.spec.select ?? [];
+    return { status: "done", summary: `Recommends ${cands[0] ?? "none"} as the base.`, findings: cands.map((c, k) => ({ id: `F-judge-${c}`, claim: `Candidate ${c}: correctness ${k ? 3 : 5}/5, smallest change ${k ? 2 : 4}/5`, sources: [] })) };
+  } }],
+  verifier: [
+    { label: "Verifier: checks pass", report: (id) => ({ status: "done", summary: "Reran the selected candidate's checks in a clean copy: all pass.", findings: [check(id, true)] }) },
+    { label: "Verifier: a check fails", report: (id) => ({ status: "done", summary: "Reran the selected candidate's checks in a clean copy: one fails.", findings: [check(id, false)] }) },
+  ],
+  reviewer: [
+    { label: "Reviewer: 2 findings with repro", report: (id) => ({ status: "done", summary: `${id} ran two probes in its copy.`, findings: [
+      { id: `F-${id}-1`, claim: `${id}: empty input throws`, sources: [], repro: "node repro.js ''", expected: "[]", actual: "TypeError: cannot read 'length'" },
+      { id: `F-${id}-2`, claim: `${id}: a retry sends twice`, sources: [], repro: "npm test -- retry", expected: "1 send", actual: "2 sends" },
+    ] }) },
+    { label: "Reviewer: no findings", report: (id) => ({ status: "done", summary: `${id} found nothing it could prove with a run.`, findings: [] }) },
+  ],
+  reproducer: [{ label: "Reproducer: verdicts", report: (_id, f) => {
+    const all = Object.values(f.nodes).filter((n) => n.spec.role?.startsWith("reviewer@")).flatMap((n) => n.findings ?? []);
+    const v = ["confirmed", "dismissed", "unconfirmed"] as const;
+    return { status: "done", summary: `Reran ${all.length} findings on a clean copy.`, findings: all.map((x, k) => ({ ...x, verdict: v[k % 3], limits: v[k % 3] === "unconfirmed" ? "Fixture unavailable: unverified." : x.limits })) };
+  } }],
+};
+
+const PRESETS: Preset[] = [
   { label: "Done with 2 findings", report: (id) => ({ status: "done", summary: `${id} found two sourced leads.`, findings: [
     { id: `F-${id}-1`, claim: `${id}: a public registry lists paying buyers of French data.`, sources: ["https://example.org/registry"], limits: "Simulated source." },
     { id: `F-${id}-2`, claim: `${id}: two vendors publish price lists.`, sources: ["https://example.org/prices"], limits: "Prices not verified." },
@@ -138,14 +174,15 @@ function Simulate({ f, id }: { f: Flow; id: string }) {
   const dev = useRpc(DevTurnRpc);
   const perm = useRpc(DevPermissionRpc);
   const [err, setErr] = useState<string>();
+  const presets = [...(ROLE_PRESETS[roleOf(f.plan, f.nodes[id].spec)?.id ?? ""] ?? []), ...PRESETS];
   return (
     <Card testID="simulate">
       <T bold>Simulation · dry run only</T>
       <T size="sm" muted>{`Plays the end of ${id}'s current turn with a fake report. No agent runs.`}</T>
       <Row>
-        {PRESETS.map((p) => <Btn key={p.label} small label={`Simulate: ${p.label}`} onPress={async () => {
+        {presets.map((p) => <Btn key={p.label} small label={`Simulate: ${p.label}`} onPress={async () => {
           setErr(undefined);
-          try { const r = await dev({ flowId: f.id, nodeId: id, report: p.report(id) }); setErr(r.rejected); } catch (e) { setErr(String(e)); }
+          try { const r = await dev({ flowId: f.id, nodeId: id, report: p.report(id, f) }); setErr(r.rejected); } catch (e) { setErr(String(e)); }
         }} />)}
         <Btn small label="Simulate: Permission request" onPress={async () => {
           setErr(undefined);

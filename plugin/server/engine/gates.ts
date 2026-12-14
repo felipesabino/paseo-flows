@@ -1,5 +1,5 @@
 // Merge bookkeeping and gate approvals tied to upstream artifacts.
-import type { Flow } from "../../shared/domain";
+import type { Flow, Node } from "../../shared/domain";
 import { TERMINAL } from "../../shared/domain";
 import { APPROVE, openAction, REJECT, setStatus } from "./nodes";
 
@@ -28,6 +28,9 @@ export function upstreamArtifacts(f: Flow, gateId: string) {
   return snap;
 }
 
+/** A selection gate offers the candidates that finished, by label, plus Reject (no winner); any other gate Approve or Reject. */
+export const gateOptions = (f: Flow, g: Node) => (g.spec.select ? [...g.spec.select.filter((id) => f.nodes[id]?.status === "done"), REJECT] : [APPROVE, REJECT]);
+
 /** An approved gate whose upstream artifact changed is reopened, and the work after it stops until you approve again. */
 export function reopenGates(f: Flow, changedId: string) {
   for (const g of Object.values(f.nodes)) {
@@ -41,7 +44,8 @@ export function reopenGates(f: Flow, changedId: string) {
       setStatus(n, "blocked", `Stopped: ${g.spec.id} must be approved again.`);
     }
     g.approval = undefined;
-    openAction(f, g.spec.id, "", `${g.spec.task} (input changed: ${changedId} r${a.rev}, ${a.digest})`, [APPROVE, REJECT], false);
+    g.selected = undefined;
+    openAction(f, g.spec.id, "", `${g.spec.task} (input changed: ${changedId} r${a.rev}, ${a.digest})`, gateOptions(f, g), false);
     setStatus(g, "needs_input", `${changedId} changed after approval (now r${a.rev}, ${a.digest}). Approve again.`);
   }
 }

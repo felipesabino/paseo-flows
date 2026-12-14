@@ -11,6 +11,7 @@ import { Inspector } from "./inspector";
 import { mergeBasis, readyToMerge } from "../shared/delivery";
 import { MergePanel, usePreview } from "./merge";
 import { PlanPreview } from "./plan";
+import { ArenaPanel, InterrogatePanel } from "./arena";
 import { Profiles } from "./profiles";
 import { Btn, Card, ErrorText, Row, slotsUsed, T, UiContext, useAct, useUi } from "./ui";
 
@@ -173,6 +174,7 @@ function FlowView({ f, node, setNode, navigation, onGoInbox, mergeId, setMergeId
         {!ready.length && !showMerge ? <T size="sm" muted>No new findings to merge yet.</T> : null}
       </Row>
       <ErrorText text={preview.err} />
+      {f.plan.template?.startsWith("arena@") ? <ArenaPanel f={f} onGoInbox={onGoInbox} /> : f.plan.template?.startsWith("interrogate@") ? <InterrogatePanel f={f} /> : null}
       <View style={{ flexDirection: compact ? "column" : "row", gap: 12, alignItems: "flex-start" }}>
         <View style={{ flex: compact ? undefined : 1, minWidth: 0, width: compact ? "100%" : undefined, minHeight: list ? undefined : 360 }}>
           {list ? <StepList f={f} selected={node} onSelect={select} needsOnly={needsOnly} /> : <FlowGraph f={f} selected={node} onSelect={select} needsOnly={needsOnly} />}

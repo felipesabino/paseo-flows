@@ -7,6 +7,7 @@ import { delivered, markStale, reopenGates, upstreamArtifacts } from "./gates";
 import { ALLOW, APPROVE, attemptOfAgent, attemptOfOp, DENY, endTurn, lastAgent, midTurn, openAction, permitOfOp, reopenPermission, REJECT, resumeIfClear, setStatus, ZERO } from "./nodes";
 import { schedule } from "./schedule";
 import { applyCheck, checkNow, dueChecks, startWait } from "./waits";
+import { blinded } from "../../shared/templates";
 import { afterCheck, answerBlocker, closeBlockers, judgeCheck, releaseHold } from "./stops";
 
 export { ALLOW, APPROVE, DENY, REJECT };
@@ -57,6 +58,7 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       if (!parsed.success) return reject(`Invalid fork: ${parsed.error.issues[0]?.message}`);
       const spec = parsed.data;
       if (!spec.forkOf) return reject("A fork must name the step it comes from.");
+      if (blinded(f, spec.forkOf)) return reject(`${spec.forkOf} is a candidate: no fork before the selection.`);
       // A script step is checked and pinned only at launch; a fork must not add an unpinned one.
       if (spec.kind !== "seat") return reject("Only a seat can be forked.");
       const plan = { ...f.plan, nodes: [...f.plan.nodes, spec] };
@@ -183,11 +185,13 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       }
       if (n.spec.kind === "gate") {
         // Approval is a choice, never parsed from free text, and it is tied to the exact upstream artifacts.
-        if (ev.choice !== APPROVE && ev.choice !== REJECT) return reject(`Choose ${APPROVE} or ${REJECT}.`);
-        if (ev.choice === APPROVE && openBlockers(f).length) return reject(`${releaseHold(f, act.nodeId)} The gate cannot be approved until a check clears it.`);
+        // A selection gate takes a candidate label from its options, never parsed from free text.
+        if (n.spec.select ? !ev.choice || !act.options.includes(ev.choice) : ev.choice !== APPROVE && ev.choice !== REJECT)
+          return reject(n.spec.select ? `Pick one of ${act.options.filter((o) => o !== REJECT).join(", ") || "no candidate"}, or ${REJECT} for no winner.` : `Choose ${APPROVE} or ${REJECT}.`);
+        if (ev.choice !== REJECT && openBlockers(f).length) return reject(`${releaseHold(f, act.nodeId)} The gate cannot be approved until a check clears it.`);
         act.status = "answered";
-        if (ev.choice === APPROVE) { n.approval = upstreamArtifacts(f, act.nodeId); setStatus(n, "done"); }
-        else setStatus(n, "failed", `You declined the gate${ev.text ? `: ${ev.text}` : "."}`);
+        if (ev.choice !== REJECT) { n.approval = upstreamArtifacts(f, act.nodeId); n.selected = n.spec.select ? ev.choice : undefined; setStatus(n, "done", n.selected ? `You picked ${n.selected}.` : undefined); }
+        else setStatus(n, "failed", n.spec.select ? `No winner${ev.text ? `: ${ev.text}` : "."}` : `You declined the gate${ev.text ? `: ${ev.text}` : "."}`);
       } else {
         act.status = "answered";
         n.pendingSend = { text: [ev.choice, ev.text].filter(Boolean).join("\n"), opKey: `${f.id}:${act.id}:v${act.version}:answer` };
@@ -199,6 +203,7 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       const n = f.nodes[ev.nodeId];
       if (!n) return reject(`Unknown step ${ev.nodeId}.`);
       if (!lastAgent(f, n)) return reject(`Step ${ev.nodeId} has no session to follow up.`);
+      if (blinded(f, ev.nodeId)) return reject(`${ev.nodeId} is a candidate: no follow-up before the selection.`);
       if (holdsSlot(f, n) || n.status === "unknown") return reject(`Step ${ev.nodeId} is ${n.status}. Send the follow-up after this turn.`);
       n.pendingSend = { text: ev.text, opKey: `${f.id}:${ev.key}:followup` };
       setStatus(n, "ready", "Follow-up queued for the same session.");

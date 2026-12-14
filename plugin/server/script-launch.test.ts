@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Plan } from "../shared/domain";
 import { PlanSchema } from "../shared/domain";
 import { FlowsRuntime } from "./runtime";
+import { TEMPLATES } from "../shared/templates";
 
 let rt: FlowsRuntime | undefined;
 afterEach(() => rt?.stop());
@@ -39,6 +40,16 @@ describe("launching a plan with a script step", () => {
     expect((await rt!.launch("draft-0001", plan({ script: "new" }))).rejected).toMatch(/not tracked by git/);
     expect((await rt!.launch("draft-0001", plan({ script: "gone" }))).rejected).toMatch(/does not exist/);
     expect((await rt!.launch("draft-0001", plan("currentJob"))).rejected).toMatch(/must name a script/);
+    expect(Object.keys(rt!.snapshot().flows)).toEqual([]);
+  });
+});
+
+describe("launch admission (step 5)", () => {
+  it("refuses a plan that raises its own launch budget, and an isolated seat on a live host", async () => {
+    setup();
+    const research = PlanSchema.parse({ version: 1, goal: "g", done: "d", maxActive: 1, launchBudget: 100, nodes: [{ id: "B1", kind: "seat", profile: "analyst", task: "t" }] });
+    expect((await rt!.launch("draft-0001", research)).rejected).toMatch(/asks for 100 launches; the operator limit is 12/);
+    expect((await rt!.launch("draft-0001", TEMPLATES["arena@v1"]({ goal: "g", seed: "s" }))).rejected).toMatch(/needs an isolated copy, which this host cannot create yet/);
     expect(Object.keys(rt!.snapshot().flows)).toEqual([]);
   });
 });

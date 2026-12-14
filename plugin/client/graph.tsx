@@ -16,10 +16,11 @@ const reasonOf = (f: Flow, n: Node) =>
   n.reason ?? (n.spec.kind === "join" ? `${n.spec.needs.filter((d) => f.nodes[d]?.status === "done").length} of ${n.spec.needs.length} in` : n.status === "done" && n.outputRev ? `Output r${n.outputRev} · ${n.findings?.length ?? 0} findings` : "");
 
 function StepCard({ f, id, selected, dim, onSelect, absolute }: { f: Flow; id: string; selected: boolean; dim: boolean; onSelect: (id: string) => void; absolute?: { x: number; y: number } }) {
-  const { theme } = useUi();
+  const { theme, snap } = useUi();
   const c = theme.colors;
   const [focus, setFocus] = useState(false);
   const n = f.nodes[id];
+  const wl = waitLine(f, n, snap.now);
   return (
     <Pressable
       testID={`step-${id}`}
@@ -40,9 +41,9 @@ function StepCard({ f, id, selected, dim, onSelect, absolute }: { f: Flow; id: s
         <T size="sm" muted lines={1} style={{ flexShrink: 1 }}>{providerOf(f, n)}</T>
       </View>
       <T bold lines={1}>{`${id} · ${n.spec.task}`}</T>
-      <T size="sm" muted lines={absolute && (n.usage?.turns || waitLine(f, n)) ? 1 : absolute ? 2 : 3}>{reasonOf(f, n) || " "}</T>
+      <T size="sm" muted lines={absolute && (n.usage?.turns || wl) ? 1 : absolute ? 2 : 3}>{reasonOf(f, n) || " "}</T>
       {n.usage?.turns ? <T size="sm" muted lines={1}>{`Usage ${usageShort(n.usage)} tokens`}</T> : null}
-      {waitLine(f, n) ? <T size="sm" muted lines={1}>{waitLine(f, n)}</T> : null}
+      {wl ? <T size="sm" muted lines={1}>{wl}</T> : null}
     </Pressable>
   );
 }

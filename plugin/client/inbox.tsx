@@ -2,8 +2,9 @@
 import { useState } from "react";
 import { View } from "react-native";
 import type { Action, Flow } from "../shared/domain";
+import { openBlockers } from "../shared/domain";
 import { mergeBasis } from "../shared/delivery";
-import { Btn, Card, ErrorText, Field, Option, Outgoing, T, useAct, useUi } from "./ui";
+import { Btn, Card, ErrorText, Field, Option, Outgoing, Row, T, useAct, useUi } from "./ui";
 
 export const openActions = (flows: Record<string, Flow>) =>
   Object.values(flows).flatMap((f) => Object.values(f.actions).filter((a) => a.status === "open").map((a) => ({ f, a })));
@@ -18,7 +19,7 @@ export function Inbox({ onOpenFlow, onReviewMerge }: { onOpenFlow: (flowId: stri
   return (
     <View style={{ gap: 12 }}>
       <T size="lg" bold>{`Inbox · ${items.length + merges.length} need${items.length + merges.length === 1 ? "s" : ""} you`}</T>
-      {items.map(({ f, a }) => a.permission ? <Permission key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} /> : <Answer key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} />)}
+      {items.map(({ f, a }) => a.blocker ? <BlockerCard key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} /> : a.permission ? <Permission key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} /> : <Answer key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} />)}
       {merges.map((f) => {
         const b = mergeBasis(f);
         return (
@@ -56,11 +57,34 @@ export function Permission({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlo
   );
 }
 
+/** A blocker: release actions stop until a check proves it resolved. Recheck runs the check now; Stop the release asks once more. */
+export function BlockerCard({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow?: (flowId: string, nodeId?: string) => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const { run, err, busy } = useAct();
+  const send = (choice: string) => run({ type: "action.answered", flowId: f.id, actionId: a.id, version: a.version, choice, text: "" });
+  return (
+    <Card testID={`blocker-${a.id}`}>
+      <T size="sm" muted>{`${f.id} › ${a.nodeId} · release blocked`}</T>
+      <T bold>{a.question}</T>
+      <T size="sm" muted>Recheck runs the step's check now. Only a check that proves the problem is gone clears it. Stop the release cancels every release step not done yet; remote work needs its own cancellation.</T>
+      {a.resolution ? <T size="sm" muted>{a.resolution}</T> : null}
+      <Row>
+        <Btn label="Recheck now" primary disabled={busy} onPress={() => send("Recheck now")} />
+        {confirm ? <Btn label="Confirm: stop the release" disabled={busy} onPress={() => send("Stop the release")} /> : <Btn label="Stop the release" disabled={busy} onPress={() => setConfirm(true)} />}
+        {confirm ? <Btn label="Keep it" onPress={() => setConfirm(false)} /> : null}
+        {onOpenFlow ? <Btn label="Show in flow" onPress={() => onOpenFlow(f.id, a.nodeId)} /> : null}
+      </Row>
+      <ErrorText text={err} />
+    </Card>
+  );
+}
+
 function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId: string, nodeId?: string) => void }) {
   const [picks, setPicks] = useState<string[]>([]);
   const [text, setText] = useState("");
   const { run, err, busy } = useAct();
   const gate = f.nodes[a.nodeId]?.spec.kind === "gate";
+  const blocked = gate && openBlockers(f).length > 0;
   const attempt = f.attempts[a.attemptId];
   const choice = picks.join(", ") || undefined;
   const sent = [choice, text.trim()].filter(Boolean).join("\n"); // what the engine sends to the same session
@@ -71,9 +95,10 @@ function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId:
       <T bold>{gate ? `Approval: ${a.question}` : a.question}</T>
       {gate ? (
         <>
+          {blocked ? <T>{f.nodes[a.nodeId].reason ?? "Release blocked."}</T> : null}
           <Field label="Note (optional)" value={text} onChange={setText} multiline />
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <Btn label="Approve" primary disabled={busy} onPress={() => send("Approve")} />
+            <Btn label="Approve" primary disabled={busy || blocked} onPress={() => send("Approve")} />
             <Btn label="Reject" disabled={busy} onPress={() => send("Reject")} />
           </View>
         </>

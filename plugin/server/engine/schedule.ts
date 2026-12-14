@@ -3,6 +3,7 @@ import type { Attempt, Command, Flow, Node } from "../../shared/domain";
 import { holdsSlot, TERMINAL } from "../../shared/domain";
 import { APPROVE, lastAgent, openAction, REJECT, setStatus } from "./nodes";
 import { dueChecks, startWait } from "./waits";
+import { refreshGates, releaseHold } from "./stops";
 
 export function needsMet(f: Flow, n: Node): "met" | "blocked" | "dead" {
   let met = true;
@@ -25,15 +26,18 @@ export function schedule(f: Flow, now: number, out: Command[]) {
     const m = needsMet(f, n);
     if (m === "dead") { n.reason = `A required step before ${id} failed. Choose a labeled partial merge or retry it.`; continue; }
     if (m === "blocked") continue;
+    const hold = releaseHold(f, id);
     if (n.spec.kind === "join") setStatus(n, "done");
     else if (n.spec.kind === "gate") {
       openAction(f, id, "", n.spec.task, [APPROVE, REJECT], false);
-      setStatus(n, "needs_input", "Your authorization is required.");
-    } else if (n.spec.kind === "adapter") startWait(f, id, n.spec.task, now);
+      setStatus(n, "needs_input", hold ?? "Your authorization is required.");
+    } else if (hold) n.reason = hold; // a step after a gate does not start while the release is blocked
+    else if (n.spec.kind === "adapter") startWait(f, id, n.spec.task, now);
     else setStatus(n, "ready");
   }
   if (f.state === "running") dispatch(f, out);
   dueChecks(f, now, out); // a new wait is checked at once, not at the next tick
+  refreshGates(f);
   if (Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) f.state = "done";
 }
 
@@ -43,6 +47,8 @@ export function dispatch(f: Flow, out: Command[]) {
     if (free <= 0) break;
     const n = f.nodes[id];
     if (n.status !== "ready" || n.spec.kind !== "seat") continue;
+    const hold = releaseHold(f, id);
+    if (hold) { n.reason = hold; continue; }
     const agentId = lastAgent(f, n);
     if (n.pendingSend && agentId) {
       // A follow-up or an answer is another attempt on the same session.

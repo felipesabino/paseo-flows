@@ -5,6 +5,7 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { execCommand, spawnProcess, terminateProcess } from "@getpaseo/plugin/server";
+import { z } from "zod";
 import type { ScriptRef } from "../shared/domain";
 import { SCRIPT_NAME, SCRIPTS_DIR } from "../shared/domain";
 import type { CheckResult } from "./engine/runner";
@@ -46,10 +47,8 @@ export async function listScripts(root: string): Promise<ScriptInfo[]> {
   return Promise.all(names.map((n) => inspectScript(root, n)));
 }
 
-const lastLine = (s: string) => {
-  const l = s.split("\n").map((x) => x.trim()).filter(Boolean).pop() ?? "";
-  return l.length > 200 ? `${l.slice(0, 199)}…` : l;
-};
+const lastLine = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean).pop() ?? "";
+const short = (l: string) => (l.length > 200 ? `${l.slice(0, 199)}…` : l);
 
 /** One check: re-inspect, compare with the sha256 pinned at launch, run with argv (no shell), no stdin and a minimal env. */
 export async function runScript(root: string, ref: ScriptRef, timeoutMs = TIMEOUT_MS): Promise<CheckResult> {
@@ -67,11 +66,36 @@ export async function runScript(root: string, ref: ScriptRef, timeoutMs = TIMEOU
     child.on("error", (e) => { clearTimeout(timer); resolve(failed(`Script "${ref.script}" could not start: ${e.message}`)); });
     child.on("close", (code) => {
       clearTimeout(timer);
-      const line = lastLine(out);
-      if (timedOut) return resolve(failed(`Script "${ref.script}" timed out after ${Math.round(timeoutMs / 1000)} s.`, undefined, line));
-      if (code === 0) return resolve({ ok: true, remote: "succeeded", exit: 0, output: line });
-      if (code === NOT_YET) return resolve({ ok: true, remote: "running", exit: NOT_YET, output: line });
-      resolve(failed(line || `Script "${ref.script}" exited with code ${code}.`, code ?? undefined, line));
+      if (timedOut) return resolve(failed(`Script "${ref.script}" timed out after ${Math.round(timeoutMs / 1000)} s.`, undefined, short(lastLine(out))));
+      resolve(scriptResult(ref.script, code, lastLine(out)));
     });
   });
+}
+
+/** Optional structured last line: a read-only status script (for example a remote service's) prints one JSON object. */
+export const StatusLineSchema = z.object({
+  message: z.string().max(200).optional(),
+  progress: z.number().min(0).max(100).optional(),
+  lease: z.object({ holder: z.string().nullable(), mine: z.boolean(), expires: z.iso.datetime().optional() }).optional(),
+  submission: z.object({ key: z.string().max(200), state: z.enum(["missing", "found", "unknown"]), jobId: z.string().max(200).optional() }).optional(),
+  revision: z.string().max(200).optional(),
+  dataCheck: z.object({ ok: z.boolean(), detail: z.string().max(200) }).optional(),
+}).strict();
+export type StatusLine = z.input<typeof StatusLineSchema>;
+
+/** Exit code and last stdout line to a check result. A line starting with "{" must be a valid status line, or the result is unknown. */
+export function scriptResult(name: string, code: number | null, line: string): CheckResult {
+  let facts: Partial<CheckResult> = {};
+  let text = short(line);
+  if (line.startsWith("{")) {
+    let parsed: ReturnType<typeof StatusLineSchema.safeParse> | undefined;
+    try { parsed = StatusLineSchema.safeParse(JSON.parse(line)); } catch { /* not JSON: handled below */ }
+    if (!parsed?.success) return { ok: false, exit: code ?? undefined, output: short(line), reason: `Script "${name}" printed an invalid status line. Unknown is not success.` };
+    const { message, lease, ...rest } = parsed.data;
+    text = message ?? "";
+    facts = { ...rest, ...(lease ? { lease: { holder: lease.holder, mine: lease.mine, ...(lease.expires ? { expiresAt: Date.parse(lease.expires) / 60000 } : {}) } } : {}) };
+  }
+  if (code === 0) return { ok: true, remote: "succeeded", exit: 0, output: text, ...facts };
+  if (code === NOT_YET) return { ok: true, remote: "running", exit: NOT_YET, output: text, ...facts };
+  return { ok: true, remote: "failed", reason: text || `Script "${name}" exited with code ${code}.`, exit: code ?? undefined, output: text, ...facts };
 }

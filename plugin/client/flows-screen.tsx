@@ -202,6 +202,10 @@ function DemoButton({ origin, onDraft }: { origin: Origin; onDraft: (draftId: st
         setErr(undefined);
         try { onDraft((await req({ origin, goal: "Find buyers of French data" })).draftId); } catch (e) { setErr(String(e)); }
       }} />
+      <Btn label="New pipeline demo" testID="new-pipeline-demo" onPress={async () => {
+        setErr(undefined);
+        try { onDraft((await req({ origin, goal: "Release ingest v2.4 to eu-west", template: "pipeline" })).draftId); } catch (e) { setErr(String(e)); }
+      }} />
       <ErrorText text={err} />
     </>
   );

@@ -3,6 +3,8 @@ import type { Command, EngineEvent, PlanInput, Profile } from "../../shared/doma
 import { PlanSchema } from "../../shared/domain";
 import type { Adapter, CheckResult, Inspection } from "./runner";
 import { DefiniteFailure } from "./runner";
+import { scriptResult } from "../scripts";
+import { STATUS_SCRIPT, type RemoteJobSim } from "../remote-job-sim";
 
 export const PROFILES: Profile[] = [
   { id: "buyer", v: 1, provider: "codex", model: "gpt-6-luna", role: "research", access: "webAndOwnReports" },
@@ -31,6 +33,22 @@ export const PIPELINE: PlanInput = {
     { id: "review", kind: "seat", profile: "challenger", task: "Review the build", needs: ["build"] },
     { id: "release", kind: "gate", task: "Authorize eu-west deploy of sha256:5c1e", needs: ["review", "watch"] },
     { id: "deploy", kind: "adapter", adapter: "lockedDeploy", task: "eu-west lease is free", needs: ["release"] },
+  ],
+};
+
+/** Prototype C: a four-hour run under the eu-west lease, watched through the read-only `job-status` script. */
+const statusWait = (...args: string[]) => ({ script: STATUS_SCRIPT, args, sha256: "c".repeat(64) });
+export const PIPELINE_C: PlanInput = {
+  version: 1, goal: "Release ingest v2.4", done: "Validated run reported", maxActive: 2,
+  nodes: [
+    { id: "build", kind: "seat", profile: "builder", task: "Build ingest v2.4" },
+    { id: "watch", kind: "adapter", adapter: statusWait("lease=eu-west"), task: "The current holder frees the eu-west lease" },
+    { id: "review", kind: "seat", profile: "challenger", task: "Review the build", needs: ["build"] },
+    { id: "release", kind: "gate", task: "Authorize the eu-west run of this build", needs: ["review", "watch"] },
+    { id: "run", kind: "adapter", adapter: statusWait("submission=ingest-v2.4", "lease=eu-west", "env=eu-west"), task: "The submitted run finishes under our lease", needs: ["release"] },
+    { id: "validate", kind: "adapter", adapter: statusWait("submission=ingest-v2.4", "validate"), task: "The run's outputs pass the data check", needs: ["run"] },
+    { id: "publish", kind: "gate", task: "Publish the validated outputs", needs: ["validate"] },
+    { id: "report", kind: "seat", profile: "lead", task: "Write the release report", needs: ["publish"] },
   ],
 };
 
@@ -65,6 +83,8 @@ export class FakeRemote implements Adapter {
   /** Tool permissions the agents wait on, as `${agentId}:${requestId}`; answering removes one. */
   pending = new Set<string>();
   permits: { requestId: string; behavior: string; message?: string }[] = [];
+  /** When set, `job-status` checks read this simulator (after any queued `script` result). */
+  jobs?: RemoteJobSim;
 
   private fault(kind: string) {
     const f = this.faults.get(kind) ?? this.always.get(kind);
@@ -95,7 +115,10 @@ export class FakeRemote implements Adapter {
     this.checks.push(cmd);
     const f = this.fault("check");
     if (f) throw new Error("telemetry unreachable");
-    return this.script.shift() ?? { ok: true, remote: "running" as const };
+    const next = this.script.shift();
+    if (next) return next;
+    if (this.jobs && cmd.script?.script === STATUS_SCRIPT) { const r = this.jobs.run(cmd.script.args); return scriptResult(STATUS_SCRIPT, r.code, r.line); }
+    return { ok: true, remote: "running" as const };
   }
 
   async deliver(cmd: Extract<Command, { kind: "deliver" }>) {

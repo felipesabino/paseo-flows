@@ -5,15 +5,17 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PluginHookEvents } from "@getpaseo/plugin/server";
-import type { Command, EngineEvent, Origin, Plan, Profile, TurnUsage } from "../shared/domain";
+import type { EngineEvent, Origin, Plan, Profile, TurnUsage } from "../shared/domain";
 import { openPermissions, SCRIPTS_DIR } from "../shared/domain";
 import { parsePlan, parseReport, planContract, ReportSchema } from "../shared/report";
 import type { Snapshot, UserAction } from "../shared/rpc";
-import type { Adapter, CheckResult } from "./engine/runner";
+import type { Adapter } from "./engine/runner";
 import { Runner } from "./engine/runner";
 import type { Report } from "../shared/report";
 import { describePermission, lastTurnText, lastTurnUsage, PaseoAdapter, pendingPermissions, workspaceDir } from "./paseo-adapter";
-import { inspectScript, listScripts, NOT_YET, type ScriptInfo } from "./scripts";
+import { inspectScript, listScripts, type ScriptInfo } from "./scripts";
+import { DEMO_PLANS, DryAdapter, type DryCheck, type DryOp, dryScript } from "./dry";
+import { DRY_OPS } from "../shared/rpc";
 import { Store } from "./store";
 
 /** Default profiles from handoff contract 3. Saving one creates a new version. */
@@ -29,33 +31,10 @@ const SEED: Omit<Profile, "v">[] = [
 const minutes = () => Date.now() / 60000;
 const TICK_MS = 30_000;
 
-type DryCheck = "not_yet" | "done" | "failed";
-const DRY_CHECKS: Record<DryCheck, CheckResult> = {
-  not_yet: { ok: true, remote: "running", exit: NOT_YET, output: "Dry run: script not run (simulated not yet)" },
-  done: { ok: true, remote: "succeeded", exit: 0, output: "Dry run: simulated done" },
-  failed: { ok: true, remote: "failed", exit: 1, output: "Dry run: simulated failure", reason: "Dry run: simulated failure" },
-};
-/** In dry run a script is never read or run; the preview shows this stand-in. */
-const dryScript = (name: string): ScriptInfo => {
-  const content = `#!/bin/sh\n# Dry run: Flows never reads or runs ${name}.\nexit ${NOT_YET}\n`;
-  return { ok: true, name, path: `${SCRIPTS_DIR}/${name}`, content, sha256: createHash("sha256").update(content).digest("hex") };
-};
-
-/** Dry-run adapter: answers like Paseo, touches nothing. Script checks return the preset chosen in Simulate (default: not yet). */
-class DryAdapter implements Adapter {
-  presets = new Map<string, DryCheck>();
-  async launch(cmd: { opKey: string }) { return { agentId: `dry-${createHash("sha256").update(cmd.opKey).digest("hex").slice(0, 8)}` }; }
-  async send() {}
-  async check(cmd: Extract<Command, { kind: "check" }>) { return cmd.script ? DRY_CHECKS[this.presets.get(`${cmd.flowId}/${cmd.waitId}`) ?? "not_yet"] : { ok: true, remote: "running" as const }; }
-  async deliver(cmd: { opKey: string }) { return { receipt: `dry-${cmd.opKey}` }; }
-  async permit() { return { already: false }; }
-  async inspect() { return { found: false as const }; }
-}
-
 export class FlowsRuntime {
   readonly store: Store;
   private runner: Runner | null = null;
-  private dryAdapter = new DryAdapter();
+  private dryAdapter = new DryAdapter(minutes, (id) => this.store.state.flows[id]);
   private paseo: PaseoApi | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<(s: Snapshot) => void>();
@@ -115,8 +94,8 @@ export class FlowsRuntime {
     return { applied: r.applied || !!r.duplicate, rejected: r.rejected };
   }
 
-  async requestPlan(origin: Origin, goal: string) {
-    if (this.dry) return this.devSeed(origin, goal);
+  async requestPlan(origin: Origin, goal: string, template: keyof typeof DEMO_PLANS = "research") {
+    if (this.dry) return this.devSeed(origin, goal, template);
     const cwd = await workspaceDir(this.paseo!, origin.workspaceId, origin.agentId);
     const draft = { id: `draft-${randomUUID().slice(0, 8)}`, origin: { ...origin, ...(cwd ? { cwd } : {}) }, goal, status: "requested" as const, created: minutes() };
     this.store.saveDraft(draft);
@@ -252,13 +231,8 @@ export class FlowsRuntime {
   }
 
   // ---------- dry run only ----------
-  private devSeed(origin: Origin, goal: string) {
-    const plan = { version: 1 as const, goal, done: "A sourced report with findings and limits", maxActive: 2, launchBudget: 12, pingBudget: 2, nodes: [
-      { id: "B1", kind: "seat" as const, profile: "buyer", task: "International buyers of French data", needs: [], required: true },
-      { id: "B2", kind: "seat" as const, profile: "analyst", task: "Solo data businesses", needs: [], required: true },
-      { id: "B3", kind: "seat" as const, profile: "buyer", task: "Actual requests and purchasing budgets", needs: [], required: true },
-      { id: "join", kind: "join" as const, task: "All branches report", needs: ["B1", "B2", "B3"], required: true },
-    ] };
+  private devSeed(origin: Origin, goal: string, template: keyof typeof DEMO_PLANS) {
+    const plan = DEMO_PLANS[template](goal);
     const draft = { id: `draft-${randomUUID().slice(0, 8)}`, origin, goal, status: "proposed" as const, plan, created: minutes() };
     this.store.saveDraft(draft);
     this.changed();
@@ -277,10 +251,13 @@ export class FlowsRuntime {
     return { applied: r.applied, rejected: r.rejected };
   }
 
-  /** Dry run only: the next check of this script wait returns `result`, and it runs now. */
-  devCheck(flowId: string, waitId: string, result: DryCheck) {
+  /** Dry run only: the next check of this script wait returns `result` (or the Tesselo simulator changes), and it runs now. */
+  devCheck(flowId: string, waitId: string, result: DryCheck | DryOp) {
     if (!this.dry) return { applied: false, rejected: "Only in dry run." };
-    this.dryAdapter.presets.set(`${flowId}/${waitId}`, result);
+    if ((DRY_OPS as readonly string[]).includes(result)) {
+      this.dryAdapter.apply(flowId, result as DryOp);
+      if (!this.store.state.flows[flowId]?.waits[waitId]) { this.changed(); return { applied: true }; } // the wait ended (a failed data check): a Recheck runs it again
+    } else this.dryAdapter.presets.set(`${flowId}/${waitId}`, result as DryCheck);
     const r = this.ingest({ type: "wait.check_now", key: `dev-check:${randomUUID()}`, flowId, waitId } as Omit<EngineEvent, "at">);
     return { applied: r.applied, rejected: r.rejected };
   }

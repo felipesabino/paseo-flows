@@ -1,12 +1,13 @@
 // Pure engine step: (state, event) -> new state + commands for the outbox. No I/O, no clock reads.
 import type { Command, EngineEvent, EngineState, Flow, Node, Profile } from "../../shared/domain";
-import { holdsSlot, PlanNodeSchema, TERMINAL } from "../../shared/domain";
+import { holdsSlot, openBlockers, PlanNodeSchema, TERMINAL } from "../../shared/domain";
 import { checkPlan } from "./plan";
 import { composeDelivery, mergeBasis } from "../../shared/delivery";
 import { delivered, markStale, reopenGates, upstreamArtifacts } from "./gates";
 import { ALLOW, APPROVE, attemptOfAgent, attemptOfOp, DENY, endTurn, lastAgent, midTurn, openAction, permitOfOp, reopenPermission, REJECT, resumeIfClear, setStatus, ZERO } from "./nodes";
 import { schedule } from "./schedule";
 import { applyCheck, checkNow, dueChecks, startWait } from "./waits";
+import { afterCheck, answerBlocker, closeBlockers, judgeCheck, releaseHold } from "./stops";
 
 export { ALLOW, APPROVE, DENY, REJECT };
 export type StepResult = { state: EngineState; commands: Command[]; rejected?: string };
@@ -47,6 +48,7 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       for (const n of Object.values(f.nodes)) if (!TERMINAL.includes(n.status)) setStatus(n, "cancelled", "Flow cancelled. Remote work needs its own cancellation.");
       f.waits = {};
       for (const a of Object.values(f.actions)) if (a.status === "open") a.status = "superseded";
+      closeBlockers(f, state.now, "Flow cancelled");
       break;
 
     case "node.forked": {
@@ -174,9 +176,15 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
         return reject(`This reply is outdated.${newer ? ` The current request is ${newer.id} (version ${newer.version}).` : ""}`);
       }
       const n = f.nodes[act.nodeId];
+      if (act.blocker) {
+        const why = answerBlocker(f, act, ev.choice, state.now);
+        if (why) return reject(why);
+        break;
+      }
       if (n.spec.kind === "gate") {
         // Approval is a choice, never parsed from free text, and it is tied to the exact upstream artifacts.
         if (ev.choice !== APPROVE && ev.choice !== REJECT) return reject(`Choose ${APPROVE} or ${REJECT}.`);
+        if (ev.choice === APPROVE && openBlockers(f).length) return reject(`${releaseHold(f, act.nodeId)} The gate cannot be approved until a check clears it.`);
         act.status = "answered";
         if (ev.choice === APPROVE) { n.approval = upstreamArtifacts(f, act.nodeId); setStatus(n, "done"); }
         else setStatus(n, "failed", `You declined the gate${ev.text ? `: ${ev.text}` : "."}`);
@@ -239,7 +247,8 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
     case "wait.checked": {
       const w = f.waits[ev.waitId];
       if (!w) return reject(`Unknown or finished wait ${ev.waitId}.`);
-      applyCheck(f, w, ev, state.now);
+      applyCheck(f, w, judgeCheck(f, w, ev, state.now), state.now);
+      afterCheck(f, w.nodeId);
       break;
     }
     case "wait.check_now": {
@@ -288,7 +297,7 @@ function createFlow(id: string, ev: Extract<EngineEvent, { type: "flow.created" 
   for (const spec of ev.plan.nodes) nodes[spec.id] = { spec, status: "blocked", attempts: [], outputRev: 0 };
   return {
     id, origin: ev.origin, plan: ev.plan, planRev: 1, contextHash: ev.contextHash, state: "running", nodes, order,
-    attempts: {}, waits: {}, actions: {}, merges: {}, delivered: {},
+    attempts: {}, waits: {}, actions: {}, blockers: {}, merges: {}, delivered: {},
     budget: { launches: ev.plan.launchBudget, launchesUsed: 0, pings: ev.plan.pingBudget, pingsUsed: 0 },
     profiles: pinned, usage: { ...ZERO },
   };

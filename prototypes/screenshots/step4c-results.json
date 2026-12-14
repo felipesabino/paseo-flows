@@ -1,0 +1,38 @@
+[
+ {
+  "name": "C1. Flows opens in dry run; New pipeline demo shows the plan with tesselo-status waits",
+  "status": "passed"
+ },
+ {
+  "name": "C2. Launch: build runs; watch waits on the backfill's lease with telemetry and no model slot",
+  "status": "passed"
+ },
+ {
+  "name": "C3. Build and review done; freeing the lease finishes watch; the release gate needs you and is approved",
+  "status": "passed"
+ },
+ {
+  "name": "C4. The run is submitted under our lease: card and inspector show lease, submission and revision",
+  "status": "passed"
+ },
+ {
+  "name": "C5. Lease loss: run Unknown, a blocker in the inspector and Inbox, the release gate revoked and Approve disabled",
+  "status": "passed"
+ },
+ {
+  "name": "C6. Restore: the run takes its lease back, a check clears the blocker, the release is approved again",
+  "status": "passed"
+ },
+ {
+  "name": "C7. Unknown submission: run Unknown (never done), blocker shown; restore clears it",
+  "status": "passed"
+ },
+ {
+  "name": "C8. Failed data check: validate Failed, publish never opens, Stop the release cancels what is left",
+  "status": "passed"
+ },
+ {
+  "name": "C9. No console errors",
+  "status": "passed"
+ }
+]

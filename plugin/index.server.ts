@@ -15,7 +15,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(SnapshotRpc, async (_i, { paseo }) => (attach(paseo), rt.snapshot()));
   server.handle(ActRpc, async (input, { paseo }) => (attach(paseo), rt.act(input)));
-  server.handle(RequestPlanRpc, async (input, { paseo }) => (attach(paseo), rt.requestPlan(input.origin, input.goal)));
+  server.handle(RequestPlanRpc, async (input, { paseo }) => (attach(paseo), rt.requestPlan(input.origin, input.goal, input.template)));
   server.handle(LaunchRpc, async (input, { paseo }) => (attach(paseo), rt.launch(input.draftId, input.plan)));
   server.handle(SaveProfileRpc, async (input, { paseo }) => (attach(paseo), rt.saveProfile(input)));
   server.handle(DevTurnRpc, async (input, { paseo }) => (attach(paseo), rt.devTurn(input.flowId, input.nodeId, input.report)));

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EngineEvent, PlanInput } from "../../shared/domain";
 import { Store } from "../store";
-import { Clock, created, FakeRemote, RESEARCH } from "./fixtures";
+import { Clock, created, FakeRemote, PIPELINE_C, RESEARCH } from "./fixtures";
+import { TesseloSim } from "../tesselo-sim";
 import { Runner } from "./runner";
 
 export type In = EngineEvent extends infer E ? (E extends EngineEvent ? Omit<E, "at" | "flowId"> & { flowId?: string } : never) : never;
@@ -30,9 +31,18 @@ export function world() {
   return w;
 }
 
-export async function start(p: PlanInput = RESEARCH) {
+/** `setup` runs before the flow starts, so the first check already reads the Tesselo simulator. */
+export async function start(p: PlanInput = RESEARCH, setup?: (w: ReturnType<typeof world>) => void) {
   const w = world();
+  setup?.(w);
   w.runner.ingest(created("f1", p));
   await w.runner.drain();
   return w;
+}
+
+/** Prototype C on the Tesselo simulator. The simulator shares the fake clock and survives restarts, like the real remote. */
+export async function startC(setup?: (sim: TesseloSim) => void) {
+  let sim!: TesseloSim;
+  const w = await start(PIPELINE_C, (x) => { sim = x.remote.tesselo = new TesseloSim(x.clock.now); setup?.(sim); });
+  return Object.assign(w, { sim });
 }

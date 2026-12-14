@@ -4,6 +4,7 @@ import { View } from "react-native";
 import type { Flow, MergeDecision } from "../shared/domain";
 import { composeDelivery, mergeBasis } from "../shared/delivery";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, Row, StatusLabel, T, newKey, useAct } from "./ui";
+import { Reconcile } from "./reconcile";
 
 const DECISIONS: MergeDecision[] = ["accept", "defer", "reject", "challenge"];
 const CHALLENGES = ["Show the primary source, or downgrade the claim to unverified.", "Find a second independent source.", "Explain why the conflicting finding is wrong."];
@@ -67,6 +68,7 @@ export function MergePanel({ f, mergeId, onPreviewed, onClose }: { f: Flow; merg
       {m.status === "delivered" ? <Card testID="merge-receipt"><T bold>Delivered to the origin chat.</T><T size="sm" mono>{`Receipt: ${m.receipt}`}</T>{followups.length ? <T size="sm" muted>{`Challenges sent to ${followups.map((x) => x.seat).join(", ")}.`}</T> : null}</Card> : null}
       {m.status === "sending" ? <T>Sending to the origin chat…</T> : null}
       {m.status === "uncertain" ? <T>Delivery receipt missing. Not resent; Flows checks whether it arrived.</T> : null}
+      {m.status === "uncertain" && m.opKey ? <Reconcile f={f} opKey={m.opKey} what="merge delivery" /> : null}
       {m.status === "failed" ? <T>Delivery failed. Review the merge again to retry.</T> : null}
       <T bold>Included</T>
       {Object.entries(m.basis).map(([s, r]) => (

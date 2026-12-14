@@ -9,6 +9,7 @@ import { openPermissions } from "../shared/domain";
 import { usageLong, usageShort } from "../shared/usage";
 import { Permission } from "./inbox";
 import { WaitPanel } from "./wait";
+import { Reconcile } from "./reconcile";
 import type { Report } from "../shared/report";
 import { DevPermissionRpc, DevTurnRpc } from "../shared/rpc";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, pinnedProfile, Row, Section, StatusLabel, T, useAct, useUi } from "./ui";
@@ -40,6 +41,7 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
         {seat ? <T size="sm" muted>{p ? `Profile ${p.id} v${p.v} · ${p.provider}${p.model ? ` ${p.model}` : ""} · ${p.role} · ${p.access}` : `Profile ${n.spec.profile}`}</T> : null}
       </View>
       {n.spec.kind === "adapter" ? <WaitPanel f={f} n={n} /> : null}
+      {seat && n.status === "unknown" && attempts.at(-1) ? <Reconcile f={f} opKey={attempts.at(-1)!.opKey} what={attempts.at(-1)!.via === "send" ? "message" : "launch"} needsAgent={attempts.at(-1)!.via === "launch"} /> : null}
       {perms.map((a) => <Permission key={a.id} f={f} a={a} />)}
       {open && !open.permission ? <Card><T>{`${id} asked: ${open.question}`}</T><Btn label="Answer in Inbox" primary onPress={onGoInbox} /></Card> : null}
       {seat ? (

@@ -34,7 +34,8 @@ export const WatchSub = defineSubscription({ name: "flows.watch", input: z.objec
 
 export const RequestPlanRpc = defineRpc({
   name: "flows.request-plan",
-  input: z.object({ origin: z.object({ hostId: z.string(), workspaceId: z.string(), agentId: z.string() }), goal: z.string().min(1).max(2000) }),
+  /** `template` is honored in dry run only: it picks the demo plan. */
+  input: z.object({ origin: z.object({ hostId: z.string(), workspaceId: z.string(), agentId: z.string() }), goal: z.string().min(1).max(2000), template: z.enum(["research", "pipeline"]).optional() }),
   output: z.object({ draftId: z.string() }),
 });
 export const LaunchRpc = defineRpc({
@@ -49,7 +50,10 @@ export const DevTurnRpc = defineRpc({ name: "flows.dev-turn", input: z.object({ 
 /** Dry run only: the seat's session asks for a tool permission. */
 export const DevPermissionRpc = defineRpc({ name: "flows.dev-permission", input: z.object({ flowId: z.string(), nodeId: z.string() }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
 /** Dry run only: the next result of a script wait's check, then an immediate check. */
-export const DevCheckRpc = defineRpc({ name: "flows.dev-check", input: z.object({ flowId: z.string(), waitId: z.string(), result: z.enum(["not_yet", "done", "failed"]) }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
+/** Plain script waits take a result; `tesselo-status` waits take a change to the Tesselo simulator (see server/tesselo-sim.ts). */
+export const DRY_CHECKS = ["not_yet", "done", "failed"] as const;
+export const DRY_OPS = ["free_lease", "lose_lease", "forget_submission", "finish_run", "finish_run_bad_data", "restore"] as const;
+export const DevCheckRpc = defineRpc({ name: "flows.dev-check", input: z.object({ flowId: z.string(), waitId: z.string(), result: z.enum([...DRY_CHECKS, ...DRY_OPS]) }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
 export type ScriptView = { ok: true; name: string; path: string; content: string; sha256: string } | { ok: false; name: string; error: string };
 /** The scripts a draft may wait on: every tracked script of the origin workspace's folder, plus the names given. */
 export const ScriptsRpc = defineRpc({ name: "flows.scripts", input: z.object({ draftId: z.string(), names: z.array(z.string().max(80)).max(20) }), output: z.custom<{ scripts: ScriptView[]; dir?: string }>((v) => typeof v === "object" && v !== null) });

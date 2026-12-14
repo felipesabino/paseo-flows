@@ -1,9 +1,9 @@
 // Executes outbox commands through an adapter and feeds results back as events.
-import type { Command, EngineEvent } from "../../shared/domain";
+import type { Command, DataCheck, EngineEvent, Lease, SubmissionFact } from "../../shared/domain";
 import type { Store } from "../store";
 
 /** `exit`, `output` and `reason` come from a script check: its exit code, last stdout line, and why it failed. */
-export type CheckResult = { ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: { holder: string; mine: boolean }; exit?: number; output?: string; reason?: string };
+export type CheckResult = { ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: Lease; exit?: number; output?: string; reason?: string; submission?: SubmissionFact; revision?: string; dataCheck?: DataCheck };
 /** What a lost receipt looks like after inspecting the remote side. */
 export type Inspection = { found: true; agentId?: string; receipt?: string } | { found: false } | { inconclusive: string };
 
@@ -59,8 +59,10 @@ export class Runner {
     return ran;
   }
 
-  /** Launches and sends follow the flow state: held while paused, dropped once cancelled. Checks always run. */
+  /** Launches and sends follow the flow state: held while paused, dropped once cancelled. A check runs only while its wait
+   *  still expects it: a check queued before a cancel, a Stop the release or the end of the wait never reaches the remote. */
   private gate(cmd: Command): "run" | "hold" | "drop" {
+    if (cmd.kind === "check") return this.store.state.flows[cmd.flowId]?.waits[cmd.waitId]?.inflight === cmd.opKey ? "run" : "drop";
     if (cmd.kind !== "launch" && cmd.kind !== "send") return "run";
     const state = this.store.state.flows[cmd.flowId]?.state;
     return state === "cancelled" ? "drop" : state === "paused" ? "hold" : "run";

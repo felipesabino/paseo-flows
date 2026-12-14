@@ -118,6 +118,7 @@ export type Node = {
   approval?: Record<string, { rev: number; digest: string }>;
   reason?: string;
   usage?: Usage;
+  waitRounds?: number;
 };
 
 export type Wait = {
@@ -132,7 +133,16 @@ export type Wait = {
   /** A changed value is progress: a job's percentage, or a script's last output line. */
   lastProgress?: { value: number | string; at: number };
   remote: "unknown" | "running" | "succeeded" | "failed";
-  lease?: { holder: string; mine: boolean };
+  lease?: Lease;
+  /** Remote facts from the last good check (Tesselo-style status, docs/tesselo-contracts.md). */
+  submission?: SubmissionFact;
+  revision?: string;
+  dataCheck?: DataCheck;
+  /** When the wait started and when the last check answered (good or not), for the telemetry line. */
+  since?: number;
+  lastCheckAt?: number;
+  /** How many times this step's wait started; a restart (recheck, gate reopened) gets fresh check opKeys. */
+  round?: number;
   /** opKey of the check command in flight; prevents a second check before the first answers. */
   inflight?: string;
   checks: number;
@@ -141,6 +151,17 @@ export type Wait = {
   lastExit?: number;
   lastOutput?: string;
 };
+
+/** `mine`: held by this flow's submitted job. `expiresAt` (engine minutes): a lease not renewed by then is lost. */
+export type Lease = { holder: string | null; mine: boolean; expiresAt?: number };
+/** Correlation of a submission key with a remote job. "unknown": the remote cannot say; never treated as success. */
+export type SubmissionFact = { key: string; state: "missing" | "found" | "unknown"; jobId?: string };
+export type DataCheck = { ok: boolean; detail: string };
+
+/** A fact that stops every further release action until a later check proves it cleared. */
+export type BlockerKind = "stale_permission" | "lease_lost" | "unknown_submission" | "data_check_failed";
+export type Blocker = { id: string; kind: BlockerKind; nodeId: string; reason: string; at: number; clearedAt?: number; cleared?: string; expect?: string[] };
+export const openBlockers = (f: Flow) => Object.values(f.blockers ?? {}).filter((b) => b.clearedAt == null);
 
 export type Action = {
   id: string;
@@ -153,6 +174,8 @@ export type Action = {
   status: "open" | "answered" | "superseded";
   /** Set when the action is a tool permission the seat's session is waiting on. */
   permission?: { requestId: string; agentId: string; tool: string; opKey?: string };
+  /** Set when the action asks what to do about a blocker. It closes when a check clears it or you stop the release. */
+  blocker?: string;
   /** How a closed action ended, for the inspector. */
   resolution?: string;
 };
@@ -180,6 +203,7 @@ export type Flow = {
   attempts: Record<string, Attempt>;
   waits: Record<string, Wait>;
   actions: Record<string, Action>;
+  blockers: Record<string, Blocker>;
   merges: Record<string, Merge>;
   delivered: Record<string, number>; // nodeId -> last delivered outputRev
   budget: { launches: number; launchesUsed: number; pings: number; pingsUsed: number };
@@ -208,7 +232,7 @@ export type EngineEvent =
   | E<"turn.asked", { agentId: string; turnId: string; question: string; options: string[]; multi: boolean; usage?: TurnUsage; via?: "tool" | "block" }>
   | E<"action.answered", { actionId: string; version: number; choice?: string; text: string }>
   | E<"wait.started", { nodeId: string; condition: string; jobHandle?: string; every?: number }>
-  | E<"wait.checked", { waitId: string; ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: { holder: string; mine: boolean }; exit?: number; output?: string; reason?: string }>
+  | E<"wait.checked", { waitId: string; ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: Lease; exit?: number; output?: string; reason?: string; submission?: SubmissionFact; revision?: string; dataCheck?: DataCheck }>
   | E<"wait.check_now", { waitId: string }>
   | E<"clock.tick", {}>
   | E<"merge.previewed", { mergeId: string; decisions: Record<string, MergeDecision> }>

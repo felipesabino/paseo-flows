@@ -26,6 +26,8 @@ export class PaseoAdapter implements Adapter {
     const o = this.origin(cmd.flowId);
     if (!o) throw new DefiniteFailure(`Flow ${cmd.flowId} has no origin.`);
     const p = cmd.profile;
+    // Contract 3: block a launch whose isolation is unavailable. Creating worktrees for live seats is the step 5 live work.
+    if (cmd.isolation) throw new DefiniteFailure(`${p.id} needs an isolated copy (${cmd.isolation.access}); live runs cannot create one yet.`);
     try {
       const a = await this.paseo.workspaces.ref(o.workspaceId).agents.create({
         // Pre-approves only the plugin's own report tool; every other tool still asks. Claude names it mcp__paseo__flow_report (seen live).

@@ -6,9 +6,11 @@ import { usageShort } from "../shared/usage";
 import { H, layout, type Pt, W } from "./graph-layout";
 import { scriptOf, waitLine } from "./wait";
 import { pinnedProfile, StatusLabel, STATUS_LABEL, T, useUi } from "./ui";
+import { blinded } from "../shared/templates";
 
 const providerOf = (f: Flow, n: Node) => {
   if (n.spec.kind !== "seat") return n.spec.kind === "gate" ? "You decide" : n.spec.kind === "join" ? "Join" : scriptOf(n) ? `Script ${scriptOf(n)!.script}` : "Adapter";
+  if (blinded(f, n.spec.id)) return "Candidate · blind";
   const p = pinnedProfile(f, n.spec.profile);
   return p ? `${p.id} · ${p.provider}${p.model ? ` ${p.model}` : ""}` : n.spec.profile ?? "";
 };

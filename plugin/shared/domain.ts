@@ -24,7 +24,23 @@ export const PlanNodeSchema = z.object({
   adapter: z.union([z.string(), ScriptRefSchema]).optional(),
   required: z.boolean().default(true),
   group: z.string().optional(),
+  /** A pinned role, "id@vN", from `plan.roles`: its brief and the capabilities it needs (shared/templates.ts). */
+  role: z.string().regex(/^[a-z][\w-]{0,30}@v\d+$/).optional(),
+  /** Gate only: a selection gate. The human picks one of these candidate steps, or none. */
+  select: z.array(z.string()).min(1).max(6).optional(),
 });
+export const CAPABILITIES = ["isolation", "pstack"] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+/** A role's brief, versioned like a profile. `requires` refuses a seat without the capability; `pstack` is an extra
+ *  instruction only providers with pstack skills get (others get the plain brief and a plan-check warning). */
+export const RoleSchema = z.object({
+  id: z.string().regex(/^[a-z][\w-]{0,30}$/),
+  v: z.number().int().min(1),
+  brief: z.string().min(1).max(2000),
+  requires: z.array(z.enum(CAPABILITIES)).default([]),
+  pstack: z.string().max(1000).optional(),
+});
+export type Role = z.output<typeof RoleSchema>;
 export const PlanSchema = z.object({
   version: z.literal(1),
   goal: z.string().min(1),
@@ -33,6 +49,10 @@ export const PlanSchema = z.object({
   launchBudget: z.number().int().min(1).max(100).default(12),
   pingBudget: z.number().int().min(0).max(50).default(2),
   nodes: z.array(PlanNodeSchema).min(1),
+  /** The template that generated the plan, "arena@v1"; absent for hand-made plans. */
+  template: z.string().regex(/^[a-z]+@v\d+$/).optional(),
+  /** Role versions the nodes pin. Optional so plans stored before step 5 replay unchanged. */
+  roles: z.array(RoleSchema).optional(),
 });
 export type PlanInput = z.input<typeof PlanSchema>;
 export type Plan = z.output<typeof PlanSchema>;
@@ -100,6 +120,12 @@ export const FindingSchema = z.object({
   claim: z.string().min(1).max(1000),
   sources: z.array(z.string().max(300)).max(20).default([]),
   limits: z.string().max(1000).optional(),
+  /** Code findings: the command that shows it, what the intent requires and what the run printed. */
+  repro: z.string().max(1000).optional(),
+  expected: z.string().max(1000).optional(),
+  actual: z.string().max(1000).optional(),
+  /** Set by a reproducer seat after rerunning the command on a clean copy. */
+  verdict: z.enum(["confirmed", "unconfirmed", "dismissed"]).optional(),
 });
 export type Finding = z.output<typeof FindingSchema>;
 
@@ -119,6 +145,8 @@ export type Node = {
   reason?: string;
   usage?: Usage;
   waitRounds?: number;
+  /** Selection gate only: the candidate step the human picked. */
+  selected?: string;
 };
 
 export type Wait = {
@@ -247,7 +275,8 @@ export type EventType = EngineEvent["type"];
 
 // ---------- commands (outbox, unique by opKey; the adapter executes them) ----------
 export type Command =
-  | { kind: "launch"; opKey: string; flowId: string; attemptId: string; profile: Profile; brief: string; metadata: Record<string, string> }
+  /** `isolation`: the seat must run in its own copy named `key`, never the origin checkout (profile access isolatedWorktree or disposableTestCopy). */
+  | { kind: "launch"; opKey: string; flowId: string; attemptId: string; profile: Profile; brief: string; metadata: Record<string, string>; isolation?: { access: string; key: string } }
   | { kind: "send"; opKey: string; flowId: string; attemptId: string; agentId: string; text: string }
   | { kind: "check"; opKey: string; flowId: string; waitId: string; jobHandle?: string; script?: ScriptRef; cwd?: string }
   | { kind: "deliver"; opKey: string; flowId: string; mergeId: string; agentId: string; text: string }

@@ -1,0 +1,38 @@
+[
+ {
+  "name": "S5-1. Arena template: pinned roles, identical candidate briefs, the budget line and the pstack warning",
+  "status": "passed"
+ },
+ {
+  "name": "S5-2. Capability check refuses a candidate without an isolated copy; Launch is disabled until it is fixed",
+  "status": "passed"
+ },
+ {
+  "name": "S5-3. Launch: both candidates run blind (no profile on cards, inspector or comparison); follow-up and fork are off",
+  "status": "passed"
+ },
+ {
+  "name": "S5-4. Candidates and the judge report; the comparison shows summaries and findings side by side; the pick needs you",
+  "status": "passed"
+ },
+ {
+  "name": "S5-5. Inbox selection gate: blind options, Pick disabled until chosen; picking A reveals labels and starts a separate verifier",
+  "status": "passed"
+ },
+ {
+  "name": "S5-6. Verification result: the separate seat reports on the selected candidate",
+  "status": "passed"
+ },
+ {
+  "name": "S5-7. Interrogate: reviewers with different hypotheses, then a reproducer; the answer groups confirmed, unconfirmed and dismissed",
+  "status": "passed"
+ },
+ {
+  "name": "S5-8. Narrow screen: the arena comparison stacks and stays readable",
+  "status": "passed"
+ },
+ {
+  "name": "S5-9. No console errors",
+  "status": "passed"
+ }
+]

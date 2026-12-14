@@ -12,6 +12,7 @@ export const PROFILES: Profile[] = [
   { id: "builder", v: 1, provider: "claude", role: "implementation", access: "isolatedWorktree" },
   { id: "challenger", v: 1, provider: "codex", role: "review", access: "disposableTestCopy" },
   { id: "lead", v: 1, provider: "claude", role: "synthesis", access: "reports" },
+  { id: "verifier", v: 1, provider: "claude", role: "verification", access: "disposableTestCopy" },
 ];
 
 export const RESEARCH: PlanInput = {
@@ -71,6 +72,8 @@ type Fault = "definite" | "ambiguous-applied" | "ambiguous-lost";
 export class FakeRemote implements Adapter {
   agents = new Map<string, string>(); // opKey -> agentId
   launches = 0;
+  /** Launch commands that created an agent, in order. */
+  launched: Command[] = [];
   sends: { opKey: string; agentId: string; text: string }[] = [];
   deliveries = new Map<string, string>(); // opKey -> receipt
   checks: Command[] = [];
@@ -100,7 +103,7 @@ export class FakeRemote implements Adapter {
     if (f === "ambiguous-lost") throw new Error("socket closed");
     const existing = this.agents.get(cmd.opKey); // idempotency key: never two agents for one opKey
     const agentId = existing ?? `agent-${this.agents.size + 1}`;
-    if (!existing) { this.agents.set(cmd.opKey, agentId); this.launches += 1; }
+    if (!existing) { this.agents.set(cmd.opKey, agentId); this.launches += 1; this.launched.push(cmd); }
     if (f === "ambiguous-applied") throw new Error("socket closed after create");
     return { agentId };
   }

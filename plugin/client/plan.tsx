@@ -5,6 +5,7 @@ import { View } from "react-native";
 import type { Plan } from "../shared/domain";
 import { DeleteDraftRpc, type DraftView, LaunchRpc, type ScriptView, ScriptsRpc } from "../shared/rpc";
 import { finalPlan } from "./plan-model";
+import { admitPlan, hostCaps, LATEST, MANAGED_LAUNCHES, TEMPLATES } from "../shared/templates";
 import { Btn, Card, ErrorText, Field, Outgoing, Row, T, useUi } from "./ui";
 
 
@@ -45,14 +46,19 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
   const { snap } = useUi();
   const launch = useRpc(LaunchRpc);
   const [plan, setPlan] = useState(initial);
+  const [kind, setKind] = useState<"research" | keyof typeof LATEST>("research");
+  const pickTemplate = (k: typeof kind) => { setKind(k); setRemoved(new Set()); setPlan(k === "research" ? initial : TEMPLATES[LATEST[k]]({ goal: initial.goal, seed: draft.id })); };
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
   const profiles = [...new Set(snap.profiles.map((p) => p.id))];
-  const edit = (id: string, patch: Partial<Plan["nodes"][number]>) => setPlan({ ...plan, nodes: plan.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) });
+  // Arena candidates share one brief: a task edit applies to all of them.
+  const group = (id: string) => plan.nodes.find((n) => n.id === id)?.group;
+  const edit = (id: string, patch: Partial<Plan["nodes"][number]>) => setPlan({ ...plan, nodes: plan.nodes.map((n) => (n.id === id ? { ...n, ...patch } : patch.task != null && n.group === "candidates" && group(id) === "candidates" ? { ...n, task: patch.task } : n)) });
   const seats = plan.nodes.filter((n) => n.kind === "seat");
   const active = seats.filter((n) => !removed.has(n.id));
   const out = finalPlan(plan, removed);
+  const check = admitPlan(out, snap.profiles, hostCaps(snap.dry));
   const scripts = useScripts(draft.id, plan);
   const waits = plan.nodes.filter((n) => n.kind === "adapter");
   const addWait = (name: string) => {
@@ -67,6 +73,22 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
         <T bold>{plan.goal}</T>
         <T muted>{`Done when: ${plan.done}`}</T>
       </Card>
+      <Card testID="plan-template">
+        <T bold>Template</T>
+        <Row>
+          {(["research", "arena", "interrogate"] as const).map((k) => <Btn key={k} small role="radio" label={k === "research" ? "Research (as proposed)" : k === "arena" ? `Arena (${LATEST.arena})` : `Interrogate (${LATEST.interrogate})`} selected={kind === k} onPress={() => pickTemplate(k)} testID={`template-${k}`} />)}
+        </Row>
+        <T size="sm" muted>{kind === "arena" ? "Candidates do the same task in separate copies, a judge compares them by blind label, you pick the winner, and a separate seat verifies it."
+          : kind === "interrogate" ? "Reviewers try to break the work under different hypotheses in disposable copies; one seat reruns every finding on a clean copy. No fixes: a fix needs a new task."
+          : "The plan the origin chat proposed."}</T>
+        {plan.roles?.length ? <T size="sm" muted>{`Pinned roles: ${plan.roles.map((r) => `${r.id}@v${r.v}`).join(", ")}`}</T> : null}
+      </Card>
+      <Card testID="plan-check">
+        <T bold>{`Plan check · ${out.nodes.filter((n) => n.kind === "seat").length} launches of a budget of ${Math.min(out.launchBudget, MANAGED_LAUNCHES)} (operator limit ${MANAGED_LAUNCHES})`}</T>
+        {check.errors.map((e) => <T key={e} bold>{`Refused: ${e}`}</T>)}
+        {check.warnings.map((w) => <T key={w} size="sm" muted>{`Warning: ${w}`}</T>)}
+        {!check.errors.length && !check.warnings.length ? <T size="sm" muted>Budget, roles, isolation and capabilities pass.</T> : null}
+      </Card>
       <Card>
         <T bold>{`Seats · ${active.length} of ${seats.length} active · edits change the draft only`}</T>
         {plan.nodes.map((n) => n.kind === "adapter" ? null : n.kind !== "seat" ? (
@@ -79,6 +101,7 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
             </Row>
             {removed.has(n.id) ? <T size="sm" muted>Removed from this plan and from every step that waited on it. Restore brings it back.</T> : (
               <>
+                {n.role ? <T size="sm" muted>{`Role ${n.role}${n.group === "candidates" ? " · same brief for every candidate" : ""}`}</T> : null}
                 <Field label={`Task for ${n.id}`} value={n.task} onChange={(task) => edit(n.id, { task })} multiline />
                 <T size="sm" muted>Profile</T>
                 <Row>{profiles.map((p) => <Btn key={p} small role="radio" a11y={`${n.id} profile ${p}`} label={p} selected={n.profile === p} onPress={() => edit(n.id, { profile: p })} />)}</Row>
@@ -109,7 +132,7 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
         <T size="sm" muted>First human gate: the merge preview, before anything reaches the origin chat.</T>
       </Card>
       <Row>
-        <Btn label="Launch" primary disabled={!out.nodes.length || busy || active.some((n) => !n.task.trim())} onPress={async () => {
+        <Btn label="Launch" primary disabled={!out.nodes.length || busy || check.errors.length > 0 || active.some((n) => !n.task.trim())} onPress={async () => {
           setErr(undefined); setBusy(true);
           try { const r = await launch({ draftId: draft.id, plan: out }); if (r.rejected) setErr(r.rejected); else if (r.flowId) onLaunched(r.flowId); }
           catch (e) { setErr(String(e)); } finally { setBusy(false); }

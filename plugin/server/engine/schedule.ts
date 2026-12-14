@@ -1,7 +1,9 @@
 // Scheduling: settle blocked steps in topological order, then fill free model slots.
 import type { Attempt, Command, Flow, Node } from "../../shared/domain";
 import { holdsSlot, TERMINAL } from "../../shared/domain";
-import { APPROVE, lastAgent, openAction, REJECT, setStatus } from "./nodes";
+import { lastAgent, openAction, setStatus } from "./nodes";
+import { gateOptions } from "./gates";
+import { blinded, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf } from "../../shared/templates";
 import { dueChecks, startWait } from "./waits";
 import { refreshGates, releaseHold } from "./stops";
 
@@ -29,7 +31,7 @@ export function schedule(f: Flow, now: number, out: Command[]) {
     const hold = releaseHold(f, id);
     if (n.spec.kind === "join") setStatus(n, "done");
     else if (n.spec.kind === "gate") {
-      openAction(f, id, "", n.spec.task, [APPROVE, REJECT], false);
+      openAction(f, id, "", n.spec.task, gateOptions(f, n), false);
       setStatus(n, "needs_input", hold ?? "Your authorization is required.");
     } else if (hold) n.reason = hold; // a step after a gate does not start while the release is blocked
     else if (n.spec.kind === "adapter") startWait(f, id, n.spec.task, now);
@@ -64,7 +66,9 @@ export function dispatch(f: Flow, out: Command[]) {
     const a = newAttempt(f, id, "launch", `${f.id}:${id}#${n.attempts.length + 1}:launch`, {});
     f.budget.launchesUsed += 1;
     setStatus(n, "launching");
-    out.push({ kind: "launch", opKey: a.opKey, flowId: f.id, attemptId: a.id, profile, brief: briefFor(f, id), metadata: { "flow.id": f.id, "flow.attempt": a.id, "flow.op": a.opKey } });
+    // An isolated seat runs in its own copy; the adapter must create it or refuse the launch.
+    const isolation = ISOLATED_ACCESS.includes(profile.access) ? { isolation: { access: profile.access, key: `${f.id}/${a.id}` } } : {};
+    out.push({ kind: "launch", opKey: a.opKey, flowId: f.id, attemptId: a.id, profile, brief: briefFor(f, id), metadata: { "flow.id": f.id, "flow.attempt": a.id, "flow.op": a.opKey }, ...isolation });
     free -= 1;
   }
 }
@@ -82,6 +86,26 @@ export function newAttempt(f: Flow, nodeId: string, via: Attempt["via"], opKey: 
 export function briefFor(f: Flow, id: string) {
   const n = f.nodes[id];
   const from = [...n.spec.needs, ...(n.spec.forkOf ? [n.spec.forkOf] : [])];
+  const role = roleOf(f.plan, n.spec);
+  if (role) return roleBrief(f, id, role, from);
   const inputs = from.map((d) => f.nodes[d].artifact).filter(Boolean).map((a) => `${a!.uri}@${a!.rev} (${a!.digest})`);
   return [`Goal: ${f.plan.goal}`, `Your task: ${n.spec.task}`, `Done when: ${f.plan.done}`, inputs.length ? `Inputs: ${inputs.join(", ")}` : "", "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
+}
+
+/**
+ * A template seat's brief. It carries its inputs' summaries and findings, since a seat cannot read flows:// URIs.
+ * A done selection gate passes on only the candidate it selected. A candidate not yet selected appears under its label
+ * only: never its profile, provider or model. The pstack instruction goes only to providers that have pstack.
+ */
+function roleBrief(f: Flow, id: string, role: NonNullable<ReturnType<typeof roleOf>>, from: string[]) {
+  const n = f.nodes[id];
+  const provider = Object.values(f.profiles).find((p) => p.id === n.spec.profile)?.provider ?? "";
+  const pstack = role.pstack && PROVIDER_CAPS[provider]?.includes("pstack") ? ` ${role.pstack}` : "";
+  const sources = from.flatMap((d) => (f.nodes[d].spec.select ? (f.nodes[d].selected ? [f.nodes[d].selected!] : []) : [d]));
+  const inputs = sources.map((d) => f.nodes[d]).filter((x) => x.artifact).flatMap((x) => [
+    `${blinded(f, x.spec.id) ? "Candidate " : ""}${x.spec.id} r${x.artifact!.rev} (${x.artifact!.digest})${x.summary ? `: ${x.summary}` : ""}`,
+    ...(x.findings ?? []).map((g) => `- ${g.id}: ${g.claim}${g.repro ? ` (repro: ${g.repro}; expected: ${g.expected ?? "?"}; actual: ${g.actual ?? "?"})` : ""}`),
+  ]);
+  return [`Goal: ${f.plan.goal}`, `Role ${role.id}@v${role.v}: ${role.brief}${pstack}`, `Your task: ${n.spec.task}`, `Done when: ${f.plan.done}`,
+    inputs.length ? `Inputs:\n${inputs.join("\n")}` : "", "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
 }

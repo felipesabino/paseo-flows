@@ -48,3 +48,20 @@ The defaults below are the recommendations. Felipe's answers replace them (see t
 3. **Codex:** 1 extra small Codex session is allowed for the two-provider check. This makes 4 Haiku and 1 Codex in total.
 4. **Commits:** the main chat makes local commits on branch `paseo-flows/prototype-a-html` at each green milestone (typecheck clean, all tests pass). Never push. Never commit `.DS_Store`, databases or files with secrets. Subagents never commit.
 5. **Stop point:** if time remains, start step 5 (Arena and Interrogate) on fakes only, with no live sessions. Stop before any live session in step 5, then report.
+
+## Progress (main chat updates this section)
+
+- Step 4 is done and committed (`c3d3e64`).
+- Step 4b is done and committed (`0f2015b`): C on fakes, stop rules, Tesselo simulator and runbook.
+- **Step 5 on fakes is running.** If it died, start a fresh agent with the step 5 brief:
+  - Scope: Arena and Interrogate as compositions of the existing primitives, on fakes only.
+  - Tell the agent to continue from the current files and the review-log lines in `docs/progress.md`.
+  - Done marker: `prototypes/screenshots/step5-results.json` has every check passed, and `docs/progress.md` has a "Step 5 · fakes" row.
+- When step 5 is done:
+  1. Review the work.
+  2. Commit it locally.
+  3. Delete the heartbeat.
+  4. Report to Felipe with `mcp__paseo__render_ui`. Include the open decisions:
+     - the stale-permission reading
+     - the 6 Tesselo questions (`docs/tesselo-contracts.md`)
+     - approval for the step 5 live test

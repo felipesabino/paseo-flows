@@ -17,6 +17,7 @@ import { inspectScript, listScripts, type ScriptInfo } from "./scripts";
 import { DEMO_PLANS, DryAdapter, type DryCheck, type DryOp, dryScript } from "./dry";
 import { DRY_OPS } from "../shared/rpc";
 import { Store } from "./store";
+import { admitPlan, hostCaps } from "../shared/templates";
 
 /** Default profiles from handoff contract 3. Saving one creates a new version. */
 const SEED: Omit<Profile, "v">[] = [
@@ -134,6 +135,9 @@ export class FlowsRuntime {
       nodes.push({ ...n, adapter: { ...n.adapter, sha256: info.sha256 } });
     }
     const plan = { ...input, nodes };
+    // Budget cap, template version, roles, candidate isolation and capabilities: checked here, not on replay.
+    const admit = admitPlan(plan, this.store.profiles(), hostCaps(this.dry));
+    if (admit.errors.length) return { rejected: admit.errors.join(" ") };
     const flowId = `flow-${draftId.slice(6)}`;
     const contextHash = createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 12);
     const r = this.ingest({ type: "flow.created", key: `${flowId}:created`, flowId, origin: d.origin, plan, contextHash, profiles: this.store.profiles() } as Omit<EngineEvent, "at">);

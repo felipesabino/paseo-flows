@@ -1,0 +1,82 @@
+[
+ {
+  "name": "1. Flows opens with the dry-run banner",
+  "status": "passed"
+ },
+ {
+  "name": "2. New demo flow shows the plan preview",
+  "status": "passed"
+ },
+ {
+  "name": "3. Removing B3 drops it from the join; Restore brings it back",
+  "status": "passed"
+ },
+ {
+  "name": "4. Max 3 at once, Launch starts B1-B3 (Models 3/3)",
+  "status": "passed"
+ },
+ {
+  "name": "5. Simulate B1 done with 2 findings",
+  "status": "passed"
+ },
+ {
+  "name": "5b. Usage: card, inspector and flow bar show tokens, no invented $",
+  "status": "passed"
+ },
+ {
+  "name": "5c. Permission request: B3 needs you, keeps its slot; Allow in the Inbox resumes it",
+  "status": "passed"
+ },
+ {
+  "name": "6. Simulate B2 question; it shows in the inbox with options",
+  "status": "passed"
+ },
+ {
+  "name": "7. Answer goes to the same session: B2 runs again, then B3 done",
+  "status": "passed"
+ },
+ {
+  "name": "8. Fork B2 into B2a: dashed history edge",
+  "status": "passed"
+ },
+ {
+  "name": "9. Review merge: B1 and B3 included, B2 and B2a not yet, all Accept",
+  "status": "passed"
+ },
+ {
+  "name": "10. A newer B1 revision makes the preview stale; Review again",
+  "status": "passed"
+ },
+ {
+  "name": "11. Challenge F-B3-1 with a suggested reply and send the merge",
+  "status": "passed"
+ },
+ {
+  "name": "12. Edit a profile: a new version, running flows keep theirs",
+  "status": "passed"
+ },
+ {
+  "name": "13. 390 px shows the dependency-ordered list and stacked inspector",
+  "status": "passed"
+ },
+ {
+  "name": "13b. Dark theme screenshot",
+  "status": "passed"
+ },
+ {
+  "name": "14. Cancel asks to confirm and cancels the flow",
+  "status": "passed"
+ },
+ {
+  "name": "16. A draft can be deleted after a confirmation",
+  "status": "passed"
+ },
+ {
+  "name": "17. A flow whose seats are done stays active as Ready to merge until the merge is sent",
+  "status": "passed"
+ },
+ {
+  "name": "15. No console errors",
+  "status": "passed"
+ }
+]

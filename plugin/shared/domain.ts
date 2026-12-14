@@ -1,0 +1,211 @@
+// Flows domain. Boundary payloads are Zod (versioned); engine state is plain data.
+import { z } from "zod";
+
+// ---------- boundary: a plan the origin agent submits or the user edits ----------
+export const PlanNodeSchema = z.object({
+  id: z.string().regex(/^[A-Za-z][\w-]{0,40}$/),
+  kind: z.enum(["seat", "adapter", "gate", "join"]),
+  task: z.string().min(1),
+  needs: z.array(z.string()).default([]),
+  /** History only: a fork records where it came from and never blocks scheduling. */
+  forkOf: z.string().optional(),
+  profile: z.string().optional(),
+  adapter: z.string().optional(),
+  required: z.boolean().default(true),
+  group: z.string().optional(),
+});
+export const PlanSchema = z.object({
+  version: z.literal(1),
+  goal: z.string().min(1),
+  done: z.string().min(1),
+  maxActive: z.number().int().min(1).max(8),
+  launchBudget: z.number().int().min(1).max(100).default(12),
+  pingBudget: z.number().int().min(0).max(50).default(2),
+  nodes: z.array(PlanNodeSchema).min(1),
+});
+export type PlanInput = z.input<typeof PlanSchema>;
+export type Plan = z.output<typeof PlanSchema>;
+export type PlanNode = z.output<typeof PlanNodeSchema>;
+
+export const ProfileSchema = z.object({
+  id: z.string(),
+  v: z.number().int().min(1),
+  provider: z.string(),
+  model: z.string().optional(),
+  role: z.string(),
+  access: z.string(),
+});
+export type Profile = z.output<typeof ProfileSchema>;
+
+// ---------- engine state ----------
+export type TaskStatus =
+  | "blocked" // predecessors not done
+  | "ready" // may start, waiting for a slot or budget
+  | "launching" // slot reserved, launch command in the outbox
+  | "running" // a model turn is active
+  | "needs_input" // a targeted action is open; slot released
+  | "waiting" // external wait; no slot
+  | "unknown" // external state cannot be read; never success
+  | "done"
+  | "failed"
+  | "cancelled";
+
+export const HOLDS_SLOT: readonly TaskStatus[] = ["launching", "running"];
+/** A seat waiting on a tool permission is mid-turn: its session stays live, so it keeps its model slot. */
+export const holdsSlot = (f: Flow, n: Node) => HOLDS_SLOT.includes(n.status) || openPermissions(f, n.spec.id).length > 0;
+export const openPermissions = (f: Flow, nodeId: string) => Object.values(f.actions).filter((a) => a.nodeId === nodeId && a.permission && a.status === "open");
+
+/** Usage the host reported for one turn. Missing fields were not reported. */
+export type TurnUsage = { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; costUsd?: number };
+/** Sum over turns. `pricedTurns` counts the turns whose provider reported a cost. */
+export type Usage = { inputTokens: number; cachedInputTokens: number; outputTokens: number; costUsd: number; turns: number; pricedTurns: number };
+export const TERMINAL: readonly TaskStatus[] = ["done", "failed", "cancelled"];
+
+export type Origin = { hostId: string; workspaceId: string; agentId: string };
+
+export type Attempt = {
+  id: string; // `${nodeId}#${n}`
+  nodeId: string;
+  n: number;
+  profile: string; // "buyer@v2", pinned at launch
+  /** A follow-up is another attempt on the same session: via "send", same agentId. */
+  via: "launch" | "send";
+  opKey: string;
+  text?: string; // what a send attempt delivered
+  agentId?: string;
+  turnId?: string;
+  checkpoint?: string;
+  result?: { kind: "done" | "failed" | "canceled"; detail?: string };
+  usage?: Usage;
+};
+
+export type Artifact = { uri: string; digest: string; rev: number };
+
+export const FindingSchema = z.object({
+  id: z.string().min(1).max(40),
+  claim: z.string().min(1).max(1000),
+  sources: z.array(z.string().max(300)).max(20).default([]),
+  limits: z.string().max(1000).optional(),
+});
+export type Finding = z.output<typeof FindingSchema>;
+
+export type Node = {
+  spec: PlanNode;
+  status: TaskStatus;
+  attempts: string[];
+  outputRev: number; // 0 = nothing delivered yet
+  artifact?: Artifact;
+  /** Findings of the current output revision. */
+  findings?: Finding[];
+  summary?: string;
+  /** Message to send when the node gets a slot again (answer to a question, follow-up). */
+  pendingSend?: { text: string; opKey: string };
+  /** Gate only: upstream artifacts at approval. A change reopens the gate. */
+  approval?: Record<string, { rev: number; digest: string }>;
+  reason?: string;
+  usage?: Usage;
+};
+
+export type Wait = {
+  id: string;
+  nodeId: string;
+  condition: string;
+  jobHandle?: string;
+  every: number; // minutes
+  backoff: number; // minutes, grows on transport failure
+  nextCheckAt: number; // minutes since epoch (engine clock)
+  lastOkAt?: number;
+  lastProgress?: { value: number; at: number };
+  remote: "unknown" | "running" | "succeeded" | "failed";
+  lease?: { holder: string; mine: boolean };
+  /** opKey of the check command in flight; prevents a second check before the first answers. */
+  inflight?: string;
+  checks: number;
+};
+
+export type Action = {
+  id: string;
+  attemptId: string;
+  nodeId: string;
+  question: string;
+  options: string[];
+  multi: boolean;
+  version: number;
+  status: "open" | "answered" | "superseded";
+  /** Set when the action is a tool permission the seat's session is waiting on. */
+  permission?: { requestId: string; agentId: string; tool: string; opKey?: string };
+  /** How a closed action ended, for the inspector. */
+  resolution?: string;
+};
+
+export type MergeDecision = "accept" | "defer" | "reject" | "challenge";
+export type Merge = {
+  id: string;
+  basis: Record<string, number>; // nodeId -> outputRev previewed
+  decisions: Record<string, MergeDecision>;
+  status: "preview" | "stale" | "sending" | "delivered" | "uncertain" | "failed";
+  opKey?: string;
+  tries: number;
+  receipt?: string;
+};
+
+export type Flow = {
+  id: string;
+  origin: Origin;
+  plan: Plan;
+  planRev: number;
+  contextHash: string;
+  state: "running" | "paused" | "cancelled" | "done";
+  nodes: Record<string, Node>;
+  order: string[]; // topological
+  attempts: Record<string, Attempt>;
+  waits: Record<string, Wait>;
+  actions: Record<string, Action>;
+  merges: Record<string, Merge>;
+  delivered: Record<string, number>; // nodeId -> last delivered outputRev
+  budget: { launches: number; launchesUsed: number; pings: number; pingsUsed: number };
+  profiles: Record<string, Profile>; // pinned "id@v" -> profile
+  usage: Usage;
+};
+
+export type EngineState = { now: number; flows: Record<string, Flow> };
+
+// ---------- events (facts, deduplicated by key) ----------
+// Key conventions: adapter results `${opKey}:result`; turn ends `turn:${agentId}:${turnId}` (one key per turn,
+// so a turn is classified once as asked or completed); user actions carry a client-generated key.
+type E<T extends string, B> = { type: T; key: string; flowId: string; at: number } & B;
+export type EngineEvent =
+  | E<"flow.created", { origin: Origin; plan: Plan; contextHash: string; profiles: Profile[] }>
+  | E<"flow.paused", {}>
+  | E<"flow.resumed", {}>
+  | E<"flow.cancelled", {}>
+  | E<"attempt.launched", { attemptId: string; agentId: string }>
+  | E<"attempt.launch_failed", { attemptId: string; error: string }>
+  | E<"op.uncertain", { opKey: string; note: string }>
+  | E<"op.failed", { opKey: string; error: string }>
+  | E<"op.reconciled", { opKey: string; happened: boolean; agentId?: string; receipt?: string }>
+  | E<"node.forked", { node: z.input<typeof PlanNodeSchema> }>
+  | E<"turn.completed", { agentId: string; turnId: string; outcome: "completed" | "failed" | "canceled"; artifact?: Artifact; predicateMet?: boolean; error?: string; findings?: Finding[]; summary?: string; usage?: TurnUsage }>
+  | E<"turn.asked", { agentId: string; turnId: string; question: string; options: string[]; multi: boolean; usage?: TurnUsage }>
+  | E<"action.answered", { actionId: string; version: number; choice?: string; text: string }>
+  | E<"wait.started", { nodeId: string; condition: string; jobHandle?: string; every?: number }>
+  | E<"wait.checked", { waitId: string; ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: { holder: string; mine: boolean } }>
+  | E<"clock.tick", {}>
+  | E<"merge.previewed", { mergeId: string; decisions: Record<string, MergeDecision> }>
+  | E<"merge.confirmed", { mergeId: string }>
+  | E<"merge.receipt", { opKey: string; receipt: string }>
+  | E<"node.followup", { nodeId: string; text: string }>
+  // Permission keys: `perm:${agentId}:${requestId}` and `perm:${agentId}:${requestId}:resolved`, whoever saw it first.
+  | E<"permission.requested", { agentId: string; requestId: string; tool: string; summary: string }>
+  | E<"permission.answered", { actionId: string; version: number; behavior: "allow" | "deny"; message?: string }>
+  | E<"permission.resolved", { agentId: string; requestId: string; behavior: "allow" | "deny" | "unknown"; by: "flows" | "elsewhere" }>;
+export type EventType = EngineEvent["type"];
+
+// ---------- commands (outbox, unique by opKey; the adapter executes them) ----------
+export type Command =
+  | { kind: "launch"; opKey: string; flowId: string; attemptId: string; profile: Profile; brief: string; metadata: Record<string, string> }
+  | { kind: "send"; opKey: string; flowId: string; attemptId: string; agentId: string; text: string }
+  | { kind: "check"; opKey: string; flowId: string; waitId: string; jobHandle?: string }
+  | { kind: "deliver"; opKey: string; flowId: string; mergeId: string; agentId: string; text: string }
+  | { kind: "reconcile"; opKey: string; flowId: string; target: string; note: string }
+  | { kind: "permit"; opKey: string; flowId: string; agentId: string; requestId: string; behavior: "allow" | "deny"; message?: string };

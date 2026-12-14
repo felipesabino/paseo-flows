@@ -1,0 +1,94 @@
+[
+ {
+  "name": "0. Opens on Synthesis with its blockers in the inspector",
+  "status": "passed"
+ },
+ {
+  "name": "1. Banner says what blocks synthesis",
+  "status": "passed"
+ },
+ {
+  "name": "2. Select B2, pan and zoom the canvas",
+  "status": "passed"
+ },
+ {
+  "name": "3. Inbox shows 2 questions with workspace routing",
+  "status": "passed"
+ },
+ {
+  "name": "4. Open B3 question: recipient and workspace are pinned",
+  "status": "passed"
+ },
+ {
+  "name": "5. Answer reaches B3 only; EU R3 untouched",
+  "status": "passed"
+ },
+ {
+  "name": "6. Esc returns to the same B2 viewport and focus",
+  "status": "passed"
+ },
+ {
+  "name": "7. Pipeline flow: no model active, lock holder and next check shown",
+  "status": "passed"
+ },
+ {
+  "name": "8. Return to research flow keeps its own viewport",
+  "status": "passed"
+ },
+ {
+  "name": "9. Focus branch dims unrelated steps, Show all restores",
+  "status": "passed"
+ },
+ {
+  "name": "10. Collapse and expand a group",
+  "status": "passed"
+ },
+ {
+  "name": "11. List view in dependency order",
+  "status": "passed"
+ },
+ {
+  "name": "12. Large nested flow: 16 nodes, nested collapse",
+  "status": "passed"
+ },
+ {
+  "name": "13. Keyboard: arrows pan the focused canvas, 0 fits",
+  "status": "passed"
+ },
+ {
+  "name": "14. Tab order reaches product controls and graph nodes",
+  "status": "passed"
+ },
+ {
+  "name": "15. Origin conversation: message stays in main chat",
+  "status": "passed"
+ },
+ {
+  "name": "16. Empty inbox scenario",
+  "status": "passed"
+ },
+ {
+  "name": "17. 1024x768 renders graph and inspector",
+  "status": "passed"
+ },
+ {
+  "name": "18. Narrow: dependency list, Needs you filter, detail with Back",
+  "status": "passed"
+ },
+ {
+  "name": "18b. Narrow: Models popover stays on screen",
+  "status": "passed"
+ },
+ {
+  "name": "19. Narrow: answer B3 from Inbox",
+  "status": "passed"
+ },
+ {
+  "name": "20. 200% zoom (720 CSS px) reflows to the list layout without overflow",
+  "status": "passed"
+ },
+ {
+  "name": "21. No console errors",
+  "status": "passed"
+ }
+]

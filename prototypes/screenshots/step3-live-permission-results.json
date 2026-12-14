@@ -1,0 +1,16 @@
+[
+ {
+  "name": "L1. Live mode, draft found, Launch starts one seat",
+  "status": "passed"
+ },
+ {
+  "name": "L2. Each permission prompt shows in the Inbox; Allow (inside scratch) or Deny there; the seat finishes",
+  "status": "passed",
+  "message": "Allowed: Waiting for permission: Write · {\"file_path\":\"/private/tmp/flows-perm-scratch/count.txt\",\"content\":\"7\\n\"}"
+ },
+ {
+  "name": "L3. Usage is shown for the seat",
+  "status": "passed",
+  "message": "Usage: 6 input · 103406 cache read · 827 output tokens over 1 turn · No per-call charge on a plan account; the provider's $ estimate is not shown"
+ }
+]

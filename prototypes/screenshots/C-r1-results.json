@@ -1,0 +1,78 @@
+[
+ {
+  "name": "1. Template picker lists four templates with pinned profile versions",
+  "status": "passed"
+ },
+ {
+  "name": "2. Start: build runs while another job holds the lock",
+  "status": "passed"
+ },
+ {
+  "name": "3. Wait policy: Keep warm blocked for a 5-min cache, unverified for unknown TTL, budget cap",
+  "status": "passed"
+ },
+ {
+  "name": "4. Release gate: preview names environment and artifact; options to answer",
+  "status": "passed"
+ },
+ {
+  "name": "5. Competing lock holder: deploy waits, queue position shown only when known, lock reacquired",
+  "status": "passed"
+ },
+ {
+  "name": "6. Lost telemetry: unknown is not success, checks back off",
+  "status": "passed"
+ },
+ {
+  "name": "7. Disconnect: last known state shown; reconnect reconciles without duplicates",
+  "status": "passed"
+ },
+ {
+  "name": "8. Pause stops launches, monitoring continues; reload restores state",
+  "status": "passed"
+ },
+ {
+  "name": "9. Export and import JSON",
+  "status": "passed"
+ },
+ {
+  "name": "10. Heartbeats: 30-min status pings stop at the budget; checks used no model",
+  "status": "passed"
+ },
+ {
+  "name": "11. Job completes, validation passes, one report; replayed event ignored",
+  "status": "passed"
+ },
+ {
+  "name": "12. Cancel monitoring vs request remote cancellation",
+  "status": "passed"
+ },
+ {
+  "name": "13. Failed validation quarantines output and asks with options",
+  "status": "passed"
+ },
+ {
+  "name": "14. Profile edit makes v2; the running seat keeps v1",
+  "status": "passed"
+ },
+ {
+  "name": "15. Arena: rubric, measured comparison, base and improvements, rerun",
+  "status": "passed"
+ },
+ {
+  "name": "16. Interrogate: unreproduced issue cannot block as confirmed",
+  "status": "passed"
+ },
+ {
+  "name": "17. Options instead of typing: follow-up suggestions and challenge replies",
+  "status": "passed"
+ },
+ {
+  "name": "18. Narrow 390: pipeline list, strip and inbox fit",
+  "status": "passed"
+ },
+ {
+  "name": "19. No console errors",
+  "status": "passed"
+ }
+]

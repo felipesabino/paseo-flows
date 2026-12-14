@@ -1,0 +1,38 @@
+[
+ {
+  "name": "1. Flows sidebar row opens the plugin screen",
+  "status": "passed"
+ },
+ {
+  "name": "2. Graph shows 6 step cards with text status labels",
+  "status": "passed"
+ },
+ {
+  "name": "3. Edges are drawn between cards",
+  "status": "passed"
+ },
+ {
+  "name": "4. Tab moves keyboard focus from card to card",
+  "status": "passed"
+ },
+ {
+  "name": "5. Daemon RPC answers from the plugin server",
+  "status": "passed"
+ },
+ {
+  "name": "6. Origin params reach the screen through openScreen (the path /flow uses)",
+  "status": "passed"
+ },
+ {
+  "name": "7. Show origin chat embeds the origin conversation",
+  "status": "passed"
+ },
+ {
+  "name": "8. Narrow window shows the dependency-ordered list",
+  "status": "passed"
+ },
+ {
+  "name": "9. No console errors from the plugin",
+  "status": "passed"
+ }
+]

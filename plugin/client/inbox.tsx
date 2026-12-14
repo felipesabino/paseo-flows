@@ -1,0 +1,97 @@
+// Inbox: every open agent question and gate across flows, plus flows with findings ready to merge.
+import { useState } from "react";
+import { View } from "react-native";
+import type { Action, Flow } from "../shared/domain";
+import { mergeBasis } from "../shared/delivery";
+import { Btn, Card, ErrorText, Field, Option, Outgoing, T, useAct, useUi } from "./ui";
+
+export const openActions = (flows: Record<string, Flow>) =>
+  Object.values(flows).flatMap((f) => Object.values(f.actions).filter((a) => a.status === "open").map((a) => ({ f, a })));
+
+export function Inbox({ onOpenFlow, onReviewMerge }: { onOpenFlow: (flowId: string, nodeId?: string) => void; onReviewMerge: (flowId: string) => void }) {
+  const { snap } = useUi();
+  const items = openActions(snap.flows);
+  const merges = Object.values(snap.flows).filter((f) => f.state !== "cancelled" && Object.keys(mergeBasis(f)).length);
+  return (
+    <View style={{ gap: 12 }}>
+      <T size="lg" bold>{`Inbox · ${items.length + merges.length} need${items.length + merges.length === 1 ? "s" : ""} you`}</T>
+      {items.map(({ f, a }) => a.permission ? <Permission key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} /> : <Answer key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} />)}
+      {merges.map((f) => {
+        const b = mergeBasis(f);
+        return (
+          <Card key={`merge-${f.id}`} testID={`inbox-merge-${f.id}`}>
+            <T size="sm" muted>{`${f.id} › Merge preview`}</T>
+            <T>{`Merge decision: new findings from ${Object.keys(b).join(", ")}.`}</T>
+            <T size="sm" muted>{`Goes to the origin chat ${f.origin.agentId} only after your review.`}</T>
+            <Btn label="Review merge" primary onPress={() => onReviewMerge(f.id)} />
+          </Card>
+        );
+      })}
+      {!items.length && !merges.length ? <T muted>Nothing needs you.</T> : null}
+    </View>
+  );
+}
+
+/** A tool permission the seat's session waits on. Allow or Deny goes to that session once; a note goes with Deny. */
+export function Permission({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow?: (flowId: string, nodeId?: string) => void }) {
+  const [note, setNote] = useState("");
+  const { run, err, busy } = useAct();
+  const send = (behavior: "allow" | "deny") => run({ type: "permission.answered", flowId: f.id, actionId: a.id, version: a.version, behavior, ...(behavior === "deny" && note.trim() ? { message: note.trim() } : {}) });
+  return (
+    <Card testID={`inbox-${f.id}-${a.id}`}>
+      <T size="sm" muted>{`${f.id} › ${a.nodeId} · agent ${a.permission!.agentId} · permission${a.version > 1 ? ` v${a.version}` : ""}`}</T>
+      <T bold>{a.question}</T>
+      <T size="sm" muted>The session is paused on this tool call. You can also answer it in the Paseo chat; Flows then closes this request.</T>
+      <Field label="Note sent with Deny (optional)" value={note} onChange={setNote} multiline testID={`deny-note-${a.id}`} />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Btn label="Allow" primary disabled={busy} onPress={() => send("allow")} />
+        <Btn label="Deny" disabled={busy} onPress={() => send("deny")} />
+        {onOpenFlow ? <Btn label="Show in flow" onPress={() => onOpenFlow(f.id, a.nodeId)} /> : null}
+      </View>
+      <ErrorText text={err} />
+    </Card>
+  );
+}
+
+function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId: string, nodeId?: string) => void }) {
+  const [picks, setPicks] = useState<string[]>([]);
+  const [text, setText] = useState("");
+  const { run, err, busy } = useAct();
+  const gate = f.nodes[a.nodeId]?.spec.kind === "gate";
+  const attempt = f.attempts[a.attemptId];
+  const choice = picks.join(", ") || undefined;
+  const sent = [choice, text.trim()].filter(Boolean).join("\n"); // what the engine sends to the same session
+  const send = (c?: string) => run({ type: "action.answered", flowId: f.id, actionId: a.id, version: a.version, choice: c, text: text.trim() });
+  return (
+    <Card testID={`inbox-${f.id}-${a.id}`}>
+      <T size="sm" muted>{`${f.id} › ${a.nodeId}${attempt ? ` · attempt ${attempt.n} · agent ${attempt.agentId ?? "?"}` : ""} · question v${a.version}`}</T>
+      <T bold>{gate ? `Approval: ${a.question}` : a.question}</T>
+      {gate ? (
+        <>
+          <Field label="Note (optional)" value={text} onChange={setText} multiline />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Btn label="Approve" primary disabled={busy} onPress={() => send("Approve")} />
+            <Btn label="Reject" disabled={busy} onPress={() => send("Reject")} />
+          </View>
+        </>
+      ) : (
+        <>
+          {a.options.length ? <T size="sm" muted>{a.multi ? "Pick any that apply" : "Pick one"}</T> : null}
+          <View accessibilityRole={a.multi ? undefined : "radiogroup"} style={{ gap: 6 }}>
+            {a.options.map((o) => (
+              <Option key={o} label={o} multi={a.multi} checked={picks.includes(o)}
+                onPress={() => setPicks(a.multi ? (picks.includes(o) ? picks.filter((x) => x !== o) : [...picks, o]) : picks[0] === o ? [] : [o])} />
+            ))}
+          </View>
+          <Field label={a.options.length ? (picks.length ? "Add a note (optional)" : "Or write your own answer") : "Your answer"} value={text} onChange={setText} multiline testID={`answer-text-${a.id}`} />
+          {sent ? <><T size="sm" muted>{`Sends to ${a.nodeId} in the same session only:`}</T><Outgoing text={sent} /></> : <T size="sm" muted>Pick an option or write an answer to enable Send.</T>}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Btn label={`Send to ${a.nodeId}`} primary disabled={!sent || busy} onPress={() => send(choice)} />
+            <Btn label="Show in flow" onPress={() => onOpenFlow(f.id, a.nodeId)} />
+          </View>
+        </>
+      )}
+      <ErrorText text={err} />
+    </Card>
+  );
+}

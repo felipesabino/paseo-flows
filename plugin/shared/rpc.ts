@@ -1,0 +1,51 @@
+// Client <-> daemon contracts for Flows.
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
+import { z } from "zod";
+import type { Flow, Origin, Plan, Profile } from "./domain";
+import { PlanNodeSchema, PlanSchema, ProfileSchema } from "./domain";
+import { ReportSchema } from "./report";
+
+export type DraftView = { id: string; origin: Origin; goal: string; status: "requested" | "proposed" | "invalid" | "launched"; plan?: Plan; error?: string; created: number };
+/** Everything the screens render. The client never computes engine state itself. */
+export type Snapshot = { now: number; flows: Record<string, Flow>; drafts: DraftView[]; profiles: Profile[]; dry: boolean; rejected?: string };
+const SnapshotSchema = z.custom<Snapshot>((v) => typeof v === "object" && v !== null && "flows" in v);
+
+const key = z.string().min(8).max(80); // client-generated, makes every user action idempotent
+const flowId = z.string().min(1);
+
+export const UserActionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("action.answered"), key, flowId, actionId: z.string(), version: z.number().int(), choice: z.string().optional(), text: z.string().max(4000) }),
+  z.object({ type: z.literal("node.followup"), key, flowId, nodeId: z.string(), text: z.string().min(1).max(4000) }),
+  z.object({ type: z.literal("node.forked"), key, flowId, node: PlanNodeSchema }),
+  z.object({ type: z.literal("merge.previewed"), key, flowId, mergeId: z.string(), decisions: z.record(z.string(), z.enum(["accept", "defer", "reject", "challenge"])) }),
+  z.object({ type: z.literal("merge.confirmed"), key, flowId, mergeId: z.string() }),
+  z.object({ type: z.literal("flow.paused"), key, flowId }),
+  z.object({ type: z.literal("flow.resumed"), key, flowId }),
+  z.object({ type: z.literal("flow.cancelled"), key, flowId }),
+  z.object({ type: z.literal("permission.answered"), key, flowId, actionId: z.string(), version: z.number().int(), behavior: z.enum(["allow", "deny"]), message: z.string().max(2000).optional() }),
+  z.object({ type: z.literal("op.reconciled"), key, flowId, opKey: z.string(), happened: z.boolean(), agentId: z.string().optional(), receipt: z.string().optional() }),
+]);
+export type UserAction = z.infer<typeof UserActionSchema>;
+
+export const ActRpc = defineRpc({ name: "flows.act", input: UserActionSchema, output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
+export const SnapshotRpc = defineRpc({ name: "flows.snapshot", input: z.object({}), output: SnapshotSchema });
+export const WatchSub = defineSubscription({ name: "flows.watch", input: z.object({}), event: SnapshotSchema });
+
+export const RequestPlanRpc = defineRpc({
+  name: "flows.request-plan",
+  input: z.object({ origin: z.object({ hostId: z.string(), workspaceId: z.string(), agentId: z.string() }), goal: z.string().min(1).max(2000) }),
+  output: z.object({ draftId: z.string() }),
+});
+export const LaunchRpc = defineRpc({
+  name: "flows.launch",
+  input: z.object({ draftId: z.string(), plan: PlanSchema }),
+  output: z.object({ flowId: z.string().optional(), rejected: z.string().optional() }),
+});
+export const SaveProfileRpc = defineRpc({ name: "flows.save-profile", input: ProfileSchema.omit({ v: true }), output: ProfileSchema });
+
+/** Dry run only: play a worker turn ending with this report. Refused when agents are live. */
+export const DevTurnRpc = defineRpc({ name: "flows.dev-turn", input: z.object({ flowId: z.string(), nodeId: z.string(), report: ReportSchema }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
+/** Dry run only: the seat's session asks for a tool permission. */
+export const DevPermissionRpc = defineRpc({ name: "flows.dev-permission", input: z.object({ flowId: z.string(), nodeId: z.string() }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
+/** Deletes a draft that was never launched. */
+export const DeleteDraftRpc = defineRpc({ name: "flows.delete-draft", input: z.object({ draftId: z.string() }), output: z.object({ deleted: z.boolean(), rejected: z.string().optional() }) });

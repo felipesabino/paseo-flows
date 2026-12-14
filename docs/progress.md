@@ -1,0 +1,181 @@
+# Paseo Flows · progress journal
+
+The source spec is `Paseo-Flows-Handoff.md`. Felipe uploaded it. A copy is in `~/Downloads/Paseo-Flows-Handoff.md`. It is not in this repo.
+
+## Current state
+
+| Field | Value |
+|---|---|
+| Current milestone | Implementation step 3 · native research slice: built, tested on fakes and live; issues 12 to 15 fixed. Waiting for Felipe's review. |
+| Draft under review | None |
+| Last accepted revision | C r1 · `prototypes/accepted/C-operations.r1.html` · sha256 `32f088db74d3…` (B r2 · `prototypes/accepted/B-research.r2.html` · `ce096bcabd2e…`; A r1 · `prototypes/accepted/A-navigation.r1.html` · `6c537fad5428…`) |
+| Next unblocked step | Step 4 (narrowed): report agent tool, then script-step waits. Needs Felipe's answers on cost display, test rows and live sessions. |
+| Blocked on | Nothing. |
+
+## Drafts and accepted snapshots
+
+- A draft is the working file `prototypes/<X>-<name>.html`. Its revision is in the `<title>` tag and in this journal.
+- When Felipe approves a revision, copy the file to `prototypes/accepted/<X>-<name>.r<N>.html`. Record the approval below. Do not edit accepted copies.
+- Screenshots go in `prototypes/screenshots/<X>-r<N>-*.png`. Each run of the test overwrites them.
+
+## Reproduce
+
+```sh
+# one-time: browser harness outside the repo
+mkdir -p /tmp/pwtest && cd /tmp/pwtest && npm i -D playwright && npx playwright install chromium
+# run the Prototype A walkthrough (23 checks, screenshots, console errors); BROWSER=webkit for Safari
+npx playwright install webkit
+cd <repo> && NODE_PATH=/tmp/pwtest/node_modules node prototypes/tests/A-walkthrough.cjs
+# run the Prototype B walkthrough (22 checks)
+NODE_PATH=/tmp/pwtest/node_modules node prototypes/tests/B-walkthrough.cjs
+# Prototype C is assembled from prototypes/src-c (A's CSS + c_extra.css + c_script.js). Edit the sources, then rebuild:
+python3 prototypes/src-c/assemble_c.py r1
+# run the Prototype C walkthrough (19 checks)
+NODE_PATH=/tmp/pwtest/node_modules node prototypes/tests/C-walkthrough.cjs
+# step 1 probe (off by default; needs PASEO_FLOWS_PROBE=1 in the plugin env): see docs/step1-capabilities.md
+cd plugin && npm install && npm run typecheck && paseo plugin reload paseo-flows
+# plugin client checks (9) against the real web client: start the test-only servers, run, stop them
+node tests/wsproxy.cjs & python3 tests/spa.py &   # first run: connect to 127.0.0.1:8798 and allow only paseo-flows, saving /tmp/pwtest/paseo-state.json
+NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-client-walkthrough.cjs; pkill -f wsproxy.cjs; pkill -f spa.py
+# step 3 B walkthrough on fakes (20 checks; plugin must be in dry run: touch ~/.paseo-flows/dry-run): same servers, then
+#   NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-b-walkthrough.cjs
+# step 3 live test (real agents, ≤6 sessions, needs Felipe's approval): tests/plugin-b-live.cjs, run in stages
+# step 3 live permission check (ONE Haiku session; dry run off; a proposed draft with a scratch workspace origin and agentId ""):
+#   DRAFT_ID=draft-xxxx NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-perm-live.cjs
+# engine and plugin tests (76): cd plugin && npx vitest run
+# open the prototypes
+open prototypes/A-navigation.html prototypes/B-research.html prototypes/C-operations.html
+```
+
+## Step 0 · existing state (2026-12-14)
+
+**Repository.** The repo had one commit, `.gitignore` only. It has no AGENTS.md, CLAUDE.md or code. Branch `tough-bat` is a Paseo worktree.
+
+**Versions found.**
+
+| Item | Version |
+|---|---|
+| Paseo CLI | 0.21.3 |
+| pstack | 0.15.50 (`~/.claude/plugins/cache/cursor-plugins/pstack/0.15.50`) |
+| pstack model config | `~/.claude/rules/pstack-models.md`, budget small (medium) |
+| Node | 22.18.0 |
+| Browser test | Playwright 1.66.0 with Chromium 160.0.8195.19 and WebKit, headless, in `/tmp/pwtest` |
+
+**Missing inputs.** None of these block the prototypes.
+
+- The earlier `Paseo-Flows.html` demo. A search of `~` (depth 5) found nothing.
+- The design appendix as a separate file. The appendix is inside the handoff, so nothing is missing.
+- Live credentials, remote lock and job contracts, and remote APIs. Step 4 needs them.
+
+**Verified versus proposed.** A source for "verified" is the local `paseo-plugin` skill (`~/.claude/skills/paseo-plugin/SKILL.md`). Nothing below was tested against a running client yet. Step 1 does that.
+
+| Capability | Status | Note |
+|---|---|---|
+| Plugin screen, sidebar item, slash command, RPC, subscription, settings | Documented | `addScreen`, `addSidebarHeaderItem`, `handle(defineRpc)` and others |
+| Agent create, send, wait, logs, archive | Documented, CLI present | `paseo run/send/wait/logs` |
+| Heartbeats and schedules | Documented | Paseo MCP tools exist for both |
+| Client UI technology | **Constraint** | Plugin client UI uses React Native primitives. It cannot use DOM elements, `<svg>` or `react-native-svg`. |
+| Graph canvas with arrows | **Risk, untested** | See the client UI constraint. The fallback is the dependency-ordered list. The prototype has this list. |
+| Read the selected message and origin agent ID | Proposed | Step 1 must prove it |
+| Delivery receipt for a message to an agent | Proposed | Step 1 must prove it |
+| Engine, SQLite, outbox, waits, merge | Proposed | Everything in the design appendix is proposed |
+
+**Fixtures.** They are inline in `prototypes/A-navigation.html` (`FIXTURES`). All data is simulated. The clock is fixed at 14:20.
+
+| Flow ID | Workspace | Purpose |
+|---|---|---|
+| `fl-research` | `french-data` | B1 done, B2 running, B3 needs input, synthesis pending, fork and join |
+| `fl-large` | `french-data` | 16 nodes, nested forks (France, Germany), one long title, one queued seat |
+| `fl-pipeline` | `data-ingest` | Deploy waits on a lock that another job holds. No model is active. |
+| `fl-eu-pilot` | `research-eu` | A second workspace. Its R3 asks a question that is almost the same as B3's question. |
+
+Stable IDs: `ws-*` workspaces, `fl-*` flows, node IDs (`B1`, `B2`, …), `in-*` inbox items, `ag_*` agent IDs. The demo toolbar has two scenarios, Default and Empty inbox. Reset restores the clean state.
+
+## Decisions
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-14 | Prototype uses zero external assets and no CDN | The handoff forbids network access |
+| 2026-12-14 | Layout is a deterministic layered algorithm, not hand-placed coordinates | Collapsing a group needs a new layout. The same input always gives the same picture. |
+| 2026-12-14 | Code split: `FIXTURES`, pure `reduce(state, event)`, `render(state)` | The handoff asks for scenarios that can become tests |
+| 2026-12-14 | When the flow opens, zoom is 80% or more. The view starts at the left edge of the flow, or centers on the step that matters. **Fit** shows the whole flow. | At 43–61% the card text was too small to read |
+| 2026-12-14 | An answer sent while all model slots are busy puts the seat in **Queued**, not Running | The capacity is 3 and the fixture uses 3. The UI must not invent a free slot. |
+| 2026-12-14 | Below 760 CSS px the UI shows the list layout. A 200% zoom on a 1440 px window also gives the list. | One breakpoint serves phones and browser zoom |
+
+| 2026-12-14 | Default view is **Graph** | Felipe's answer at the A review |
+| 2026-12-14 | Seat cost shows tokens (in, out, cache reads) and active model time for every seat. A $ figure appears only when the provider reports an API charge. Subscription seats show "No per-call charge". The flow header shows the totals. | Felipe asked for cost in seat info. The handoff forbids invented billing and inferring subscription charges from API prices. |
+| 2026-12-14 | Concurrency is per flow (plan "max seats at once"). The Models chip shows this flow's slots and the count in all flows. | The handoff YAML puts `activeTurns` in a template's limits |
+| 2026-12-14 | Fork edges are dashed and record history only. They never block scheduling. | Contract 5: "Keep history separate from execution dependencies" |
+| 2026-12-14 | Agent questions carry options. Each question is single-pick or multi-pick. A free-text box is always present, as the answer or as a note. Send shows the exact text before sending. | Felipe: typing every answer is slow. Options must not block an answer they do not cover. |
+| 2026-12-14 | B builds its own file. A r1 stays frozen. B reuses A's CSS and layout code. | Accepted snapshots must not change |
+| 2026-12-14 | Merge findings start as **Accept** | Felipe's answer at the B r2 review |
+| 2026-12-14 | Fork follow-ups and merge Challenge replies offer suggested options plus free text | Felipe's answer at the B r2 review |
+| 2026-12-14 | C pipeline is simulated per minute. External checks run every 2 min with no model. Lost telemetry backs off and shows **Unknown**, never success. | Handoff: an unknown state is not success. Waiting must not use a model slot. |
+| 2026-12-14 | Wait policy is per session: Sleep, Checkpoint, or Keep warm (30 min ping, budget cap). A cache lifetime under 30 min disables Keep warm. An unknown lifetime marks the effect unverified. No billing figure is shown. | Handoff forbids invented savings and inferring subscription charges |
+| 2026-12-14 | Cancel monitoring and Request remote cancellation are two separate actions | Stopping the watch must not imply the remote job stopped |
+| 2026-12-14 | Editing a profile creates a new version. Running seats keep their pinned version. | Handoff: a running flow must not change under the user |
+| 2026-12-14 | C state persists in localStorage, with JSON export and import | Handoff asks for persistence in C |
+| 2026-12-14 | Three layers. **Strategy** (partition, dependencyGraph, competing, adversarial) is fixed code and owns the decision screen. **Template** (YAML) picks a strategy, seats, limits and gate. **Profile** (YAML, versioned) sets provider, role and access for one seat. Profiles never change the UI. | Answers Felipe's question at the C review. Matches handoff contract 3. |
+| 2026-12-14 | Plugin code lives in `plugin/` in this repo | Felipe's answer before step 1 |
+| 2026-12-14 | Step 1 may install a dev plugin `paseo-flows` on the local daemon only | Felipe's answer before step 1 |
+| 2026-12-14 | Step 1 may start up to 4 short disposable agent sessions on small models, archived after | Felipe's answer before step 1 |
+| 2026-12-14 | The strategy, template and profile layers are explained in the real plugin UI, not in a C r2 | Felipe's answer before step 1 |
+| 2026-12-14 | Plugin id `paseo-flows`, installed by path from `plugin/` on the local daemon | Step 1 |
+| 2026-12-14 | Cost display changes from the approved screens: tokens and model time per seat; plan-window use per flow from `providers.listUsage()`; $ only for an account the host reports as API-billed | Both of Felipe's accounts are subscriptions. Codex reports no $; Claude's `totalCostUsd` would imply a subscription charge. |
+| 2026-12-14 | External checks (CI, lock, job status) will not depend on the Paseo SDK; agent wakes run inside hooks or RPCs | Plugins get `paseo` only inside handlers (risk R1) |
+| 2026-12-14 | Client UI tests drive the real web client through a test-only Origin proxy on 127.0.0.1, stopped after each run | Felipe approved it after step 1 |
+| 2026-12-14 | The origin conversation opens embedded (`AgentChat`); native `navigation.openAgent` only when the host provides it | `navigation` was missing in Felipe's desktop app |
+| 2026-12-14 | Engine is event-sourced: `reduce(state, event)` returns state and commands; SQLite stores events (unique key) and an outbox (unique opKey) in one transaction; state is rebuilt by replay | Contract 5: dedupe, project and enqueue in one transaction; replay after restart |
+| 2026-12-14 | A command that may have taken effect is inspected, never replayed blindly; inconclusive inspection marks the step unknown and enqueues a reconcile | Contract 5: lost receipts |
+| 2026-12-14 | Waits are checked at once when they start, then every 2 min; failures back off 4, 8, 16 min with deterministic jitter; paused flows keep checking | Contract 4 |
+| 2026-12-14 | Tests use vitest (dev only) with a fake remote and fake clock; a crash is simulated by reopening the SQLite file | Step 2 asks for tests without live providers |
+| 2026-12-14 | A follow-up or an answer is a new attempt (`via: send`) on the same agent; a fork is a new node in a new plan revision | Handoff step 2: "Model a follow-up as another attempt and a fork as a new node" |
+| 2026-12-14 | Pause holds launches and sends that have not started; cancel drops them. Checks continue while paused | No unmanaged sessions after cancel; Contract 5 pause semantics |
+| 2026-12-14 | A gate approves only by the option `Approve`, snapshots upstream digests, and reopens if one changes before the steps after it finish | Prevents deploying an unauthorized digest |
+| 2026-12-14 | Outbox rows are claimed atomically; drain is single-flight; a command that never takes effect stops after 3 tries and asks for reconciliation (`op.reconciled`) | Advisor review of step 2 |
+| 2026-12-14 | A worker reports by ending its turn with a fenced `flow-report` JSON block (done with findings, question with options, or failed). The plugin reads it from the timeline at `agent.turn.after` | Felipe's answer before step 3. No `agent.open.before` hook, so his open agents are not reopened |
+| 2026-12-14 | Step 3 may use up to 6 short live sessions (Haiku plus one small Codex), archived after | Felipe's answer before step 3 |
+| 2026-12-14 | A tool permission is an engine fact (`permission.requested`, `permission.answered`, `permission.resolved`). It shows as an Inbox and inspector action with Allow and Deny (a note goes with Deny). The seat keeps its model slot while it waits. | Felipe's choice for issue 12 |
+| 2026-12-14 | The plugin learns of permissions from the `agent.permission.before/after` hooks, and a poll of `pendingPermissions` at start and every 30 s catches missed hooks. The adapter answers only a request that is still pending, so a request answered in the Paseo chat is never answered twice. | Hooks are observe-only and can be missed during a reload |
+| 2026-12-14 | Usage is recorded per attempt from `lastUsage` at turn end and summed per seat and per flow. No $ is shown: both accounts are subscriptions and the provider's $ is an estimate. Seats show "No per-call charge on a plan account" or "Cost not reported by provider". | Decision of 2026-12-14 on cost; never invent prices |
+| 2026-12-14 | A flow whose steps all ended but whose outputs are not delivered stays active as **Ready to merge**. It can be closed without merging. | Issue 14 |
+| 2026-12-14 | A fork with no dependencies is drawn in its source's column, right below it, with a short vertical history edge | A fork in the next column crossed the join edges (issue 15) |
+| 2026-12-14 | **Scope narrowed after reviewing lerenn/paseo-playbooks.** Flows keeps chat-made plans, the findings merge and the deterministic engine. Step 4 uses script steps for waits (not custom CI and lock adapters) and a typed report agent tool (not the fenced block). No LLM manager. Playbooks has no license: borrow ideas, never code. | Felipe chose "narrow". Playbooks already covers fixed YAML pipelines, fallback and quota pacing. |
+| 2026-12-14 | **Night run answers:** step 4 continues on fakes (C walkthrough, restart mid-wait, stop rules, runbook); the remote service is simulator and read-only only, with missing contracts listed; 1 small Codex session allowed; local checkpoint commits, never pushed; step 5 may start on fakes only. | Felipe, before the night run. See `docs/night-run.md`. |
+
+## Open issues
+
+1. The arrow graph may not be possible in the Paseo client (React Native, no SVG). Step 1 must test this. The list view is the fallback.
+2. A and B keep state in memory only. C persists to localStorage and JSON files.
+3. The conversation is an overlay inside Flows. The real plugin may need to open the native Paseo agent screen. Step 1 decides this.
+4. B adds an Advance +10 min control. Times in the other fixture flows stay static. The pipeline's next check follows the clock.
+7. B's layout draws branch-to-join edges through the fork group box. It is readable, but not clean. Decide in C or in the real build.
+8. Closed: Felipe keeps Accept as the merge default.
+10. Felipe found the profile and template model unclear ("they show different UIs, how fixed are they"). The real UI must explain it: strategy, template, profile. See the 2026-12-14 decision.
+11. Step 3 risk: the engine needs an artifact, a done predicate or a question at each turn end. `agent.turn.after` gives only the outcome. The likely route is an agent tool (`defineAgentTool` via `agent.open.before`), which reopens every open agent before its next prompt. Spiking it needs live sessions and Felipe's approval.
+12. Closed. Permission prompts show in the Inbox and the inspector with Allow and Deny. Proven live: a Haiku seat's Write prompt was allowed in Flows and the seat finished with a parsed report.
+13. Closed. Usage per attempt, seat and flow is in the snapshot and on cards, inspector and flow bar. Live numbers match `paseo inspect`. Model time per seat is not recorded yet.
+14. Closed. See the Ready to merge decision.
+15. Closed. Drafts have Delete draft (with a confirmation). Fork edges no longer cross (unit test `client/graph-layout.test.ts`).
+16. A flow launched without an origin chat (agentId "") has no parent agent. Only the live permission test uses it. Merging such a flow fails, because there is no chat to deliver to.
+9. C's lock, check and telemetry behavior is simulated. The real adapters (CI, lock service) are not defined yet.
+5. Safari moves focus to buttons only with Option+Tab, unless the user changes a Safari setting. This is platform behavior.
+6. Plain scroll pans the canvas. Pinch or ⌘-scroll zooms. Real trackpad feel is not tested in headless runs.
+
+## Review log
+
+| Date | Milestone | Revision | Result |
+|---|---|---|---|
+| 2026-12-14 | A | r1 | Sent for review. 23 of 23 checks pass in Chromium and in WebKit. No console errors. |
+| 2026-12-14 | A | r1 | **Approved** by Felipe. Default view: Graph. Next action: "mostly" obvious. Change request: add cost to seat info (done in B). |
+| 2026-12-14 | B | r1 | Sent for review. 20 of 20 checks pass in Chromium and in WebKit. No console errors. A r1 tests still pass. |
+| 2026-12-14 | B | r2 | Felipe asked for option answers instead of typing. Inbox and conversation questions now have options and free text. 22 of 22 checks pass in Chromium and WebKit. |
+| 2026-12-14 | B | r2 | **Approved** by Felipe. Fork and partial merge done without help: yes. Routing predictable: yes. Keep Accept as default. Options also for fork follow-ups and Challenge replies (done in C). Frozen as `prototypes/accepted/B-research.r2.html`. |
+| 2026-12-14 | C | r1 | Sent for review. 19 of 19 checks pass in Chromium and WebKit. A and B tests still pass. Sources in `prototypes/src-c/`. |
+| 2026-12-14 | C | r1 | **Approved** by Felipe, with the Paseo implementation. He tried all six paths. Question: how profiles work and why flows look different. Frozen as `prototypes/accepted/C-operations.r1.html`. |
+| 2026-12-14 | Step 1 | server | Server-side capability checks done with 4 live sessions. Matrix: `docs/step1-capabilities.md`. Client checks pending Felipe. |
+| 2026-12-14 | Step 1 | client | Felipe's check: 6 of 7 worked; Open origin chat missing in desktop. Fixed with embedded AgentChat. Automated client checks 9 of 9 pass. Permission flow proven (session 5). Step 1 done. |
+| 2026-12-14 | Step 2 | engine | Engine, store, runner and fakes in `plugin/server/`. 50 of 50 tests pass; typecheck clean. Exactly-once tests assert raw remote calls, because the fake deduplicates by opKey. Report: `prototypes/screenshots/step2-engine-tests.json`. |
+| 2026-12-14 | Step 3 | dry run | Client screens in `plugin/client/`. B walkthrough on fakes: 16 of 16 in the real web client. `composeDelivery` moved to `shared/delivery.ts`. |
+| 2026-12-14 | Step 3 | live | 5 of 6 Haiku sessions. 7 worker turns, all reports parsed. Page and plugin reload mid-run: no duplicate launch. Merge delivered once. Fixed: a follow-up on a done flow was never sent; the delivery carried ids only (origin could not use it). 61 of 61 tests; walkthrough 16 of 16 after the fixes. All agents archived; dry run restored. |
+| 2026-12-14 | Step 3 | issues 12–15 | Permissions, usage, Ready to merge, draft delete and fork layout. 76 of 76 tests; typecheck clean; audit finds only `client/web.ts`. B walkthrough 20 of 20 on fakes. Live: 1 Haiku session (6 of 6 used). Write prompt allowed in the Flows Inbox; seat done; usage equals `paseo inspect` (6 in, 103406 cache, 827 out). Two earlier launches failed before creating an agent: the daemon rejects a parent that is missing or archived. Agent and scratch workspace archived; dry run restored. |

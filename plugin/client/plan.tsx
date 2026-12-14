@@ -1,11 +1,11 @@
 // Plan preview for a draft: edit tasks, profiles, max at once; remove or restore branches; launch.
 import { useRpc } from "@getpaseo/plugin/client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import type { Plan } from "../shared/domain";
-import { DeleteDraftRpc, type DraftView, LaunchRpc } from "../shared/rpc";
+import { DeleteDraftRpc, type DraftView, LaunchRpc, type ScriptView, ScriptsRpc } from "../shared/rpc";
 import { finalPlan } from "./plan-model";
-import { Btn, Card, ErrorText, Field, Row, T, useUi } from "./ui";
+import { Btn, Card, ErrorText, Field, Outgoing, Row, T, useUi } from "./ui";
 
 
 export function PlanPreview({ draft, onLaunched, onDeleted }: { draft: DraftView; onLaunched: (flowId: string) => void; onDeleted: () => void }) {
@@ -53,6 +53,13 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
   const seats = plan.nodes.filter((n) => n.kind === "seat");
   const active = seats.filter((n) => !removed.has(n.id));
   const out = finalPlan(plan, removed);
+  const scripts = useScripts(draft.id, plan);
+  const waits = plan.nodes.filter((n) => n.kind === "adapter");
+  const addWait = (name: string) => {
+    let k = 1;
+    while (plan.nodes.some((n) => n.id === `W${k}`)) k++;
+    setPlan({ ...plan, nodes: [...plan.nodes, { id: `W${k}`, kind: "adapter", adapter: { script: name, args: [] }, task: `Wait for ${name}`, needs: [], required: true }] });
+  };
   return (
     <View style={{ gap: 12 }} testID="plan-preview">
       <Card>
@@ -62,7 +69,7 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
       </Card>
       <Card>
         <T bold>{`Seats · ${active.length} of ${seats.length} active · edits change the draft only`}</T>
-        {plan.nodes.map((n) => n.kind !== "seat" ? (
+        {plan.nodes.map((n) => n.kind === "adapter" ? null : n.kind !== "seat" ? (
           <T key={n.id} muted>{`${n.id} · ${n.kind} · ${n.task}${out.nodes.find((x) => x.id === n.id)?.needs.length ? ` · after ${out.nodes.find((x) => x.id === n.id)!.needs.join(", ")}` : ""}`}</T>
         ) : (
           <Card key={n.id} testID={`plan-seat-${n.id}`}>
@@ -80,6 +87,16 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
           </Card>
         ))}
       </Card>
+      <Card testID="plan-waits">
+        <T bold>{`Script waits · ${waits.filter((n) => !removed.has(n.id)).length}`}</T>
+        <T size="sm" muted>A wait runs a script committed in the origin workspace's .paseo/flows/scripts folder, with no model. Exit 0 is done, 75 is not yet, anything else fails. Read it before you launch: it runs on this machine.</T>
+        {waits.map((n) => <ScriptCard key={n.id} id={n.id} name={typeof n.adapter === "object" ? n.adapter.script : String(n.adapter)} info={scripts.find((s) => typeof n.adapter === "object" && s.name === n.adapter.script)} removed={removed.has(n.id)}
+          onToggle={() => { const r = new Set(removed); r.has(n.id) ? r.delete(n.id) : r.add(n.id); setRemoved(r); }} />)}
+        <Row>
+          {scripts.filter((s) => s.ok).map((s) => <Btn key={s.name} small label={`Add wait: ${s.name}`} onPress={() => addWait(s.name)} testID={`add-wait-${s.name}`} />)}
+          {!scripts.some((s) => s.ok) ? <T size="sm" muted>No committed script found in the origin workspace.</T> : null}
+        </Row>
+      </Card>
       <Card>
         <T bold>Limits</T>
         <Row>
@@ -92,7 +109,7 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
         <T size="sm" muted>First human gate: the merge preview, before anything reaches the origin chat.</T>
       </Card>
       <Row>
-        <Btn label="Launch" primary disabled={!active.length || busy || active.some((n) => !n.task.trim())} onPress={async () => {
+        <Btn label="Launch" primary disabled={!out.nodes.length || busy || active.some((n) => !n.task.trim())} onPress={async () => {
           setErr(undefined); setBusy(true);
           try { const r = await launch({ draftId: draft.id, plan: out }); if (r.rejected) setErr(r.rejected); else if (r.flowId) onLaunched(r.flowId); }
           catch (e) { setErr(String(e)); } finally { setBusy(false); }
@@ -101,5 +118,36 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
       </Row>
       <ErrorText text={err} />
     </View>
+  );
+}
+
+/** Scripts the draft may use: the folder's committed scripts plus the ones the plan names. */
+function useScripts(draftId: string, plan: Plan) {
+  const get = useRpc(ScriptsRpc);
+  const [list, setList] = useState<ScriptView[]>([]);
+  const names = plan.nodes.flatMap((n) => (typeof n.adapter === "object" ? [n.adapter.script] : []));
+  const key = names.join(",");
+  useEffect(() => { void get({ draftId, names }).then((r) => setList(r.scripts), () => setList([])); }, [draftId, key]);
+  return list;
+}
+
+function ScriptCard({ id, name, info, removed, onToggle }: { id: string; name: string; info?: ScriptView; removed: boolean; onToggle: () => void }) {
+  return (
+    <Card testID={`plan-wait-${id}`}>
+      <Row style={{ justifyContent: "space-between" }}>
+        <T bold>{`${id} · script ${name}`}</T>
+        <Btn small label={removed ? "Restore" : "Remove"} a11y={`${removed ? "Restore" : "Remove"} ${id}`} onPress={onToggle} />
+      </Row>
+      {removed ? <T size="sm" muted>Removed from this plan.</T>
+        : !info ? <T size="sm" muted>Checking the script…</T>
+        : !info.ok ? <T>{`Cannot launch: ${info.error}`}</T>
+        : (
+          <>
+            <T size="sm" muted mono>{`${info.path} · sha256 ${info.sha256}`}</T>
+            <T size="sm" muted>This exact content is pinned at launch. If the file changes, the step fails instead of running the new version.</T>
+            <Outgoing text={info.content} />
+          </>
+        )}
+    </Card>
   );
 }

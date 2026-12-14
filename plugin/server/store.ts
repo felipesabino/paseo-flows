@@ -2,6 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Command, EngineEvent, EngineState, Origin, Plan, Profile } from "../shared/domain";
 import { emptyState, reduce } from "./engine/reduce";
+import type { Report } from "../shared/report";
 
 export type OutboxStatus = "pending" | "dispatching" | "done" | "uncertain" | "dropped";
 export type OutboxRow = { opKey: string; status: OutboxStatus; cmd: Command; tries: number };
@@ -13,6 +14,7 @@ const MIGRATIONS = [
    CREATE TABLE rejections (key TEXT PRIMARY KEY, reason TEXT NOT NULL);`,
   `CREATE TABLE drafts (id TEXT PRIMARY KEY, origin TEXT NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, plan TEXT, error TEXT, created REAL NOT NULL);
    CREATE TABLE profiles (id TEXT NOT NULL, v INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (id, v));`,
+  `CREATE TABLE tool_reports (agent_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, body TEXT NOT NULL);`,
 ];
 
 /** A plan the origin chat was asked for, then proposed. Launching it creates a flow. */
@@ -123,6 +125,17 @@ export class Store {
 
   profiles(): Profile[] {
     return (this.db.prepare("SELECT body FROM profiles ORDER BY id, v").all() as { body: string }[]).map((r) => JSON.parse(r.body));
+  }
+
+  /** The flow_report tool's report for this agent's turn. A repeated call replaces it; one row per agent. */
+  saveToolReport(agentId: string, turnId: string, report: Report) {
+    this.db.prepare("INSERT OR REPLACE INTO tool_reports (agent_id, turn_id, body) VALUES (?, ?, ?)").run(agentId, turnId, JSON.stringify(report));
+  }
+
+  /** Removes the agent's stored report and returns it if it belongs to `turnId`. */
+  takeToolReport(agentId: string, turnId: string): Report | undefined {
+    const row = this.db.prepare("DELETE FROM tool_reports WHERE agent_id = ? RETURNING turn_id, body").get(agentId) as { turn_id: string; body: string } | undefined;
+    return row?.turn_id === turnId ? JSON.parse(row.body) : undefined;
   }
 
   eventCount(): number {

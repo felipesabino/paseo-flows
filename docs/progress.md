@@ -6,10 +6,10 @@ The source spec is `Paseo-Flows-Handoff.md`. Felipe uploaded it. A copy is in `~
 
 | Field | Value |
 |---|---|
-| Current milestone | Implementation step 3 · native research slice: built, tested on fakes and live; issues 12 to 15 fixed. Waiting for Felipe's review. |
+| Current milestone | Implementation step 4 (narrowed): report agent tool and script-step waits. Built, tested on fakes and live. Waiting for Felipe's review. |
 | Draft under review | None |
 | Last accepted revision | C r1 · `prototypes/accepted/C-operations.r1.html` · sha256 `32f088db74d3…` (B r2 · `prototypes/accepted/B-research.r2.html` · `ce096bcabd2e…`; A r1 · `prototypes/accepted/A-navigation.r1.html` · `6c537fad5428…`) |
-| Next unblocked step | Step 4 (narrowed): report agent tool, then script-step waits. Needs Felipe's answers on cost display, test rows and live sessions. |
+| Next unblocked step | The rest of the handoff's step 4 on fakes (see `docs/night-run.md`, "After step 4"). |
 | Blocked on | Nothing. |
 
 ## Drafts and accepted snapshots
@@ -37,12 +37,15 @@ cd plugin && npm install && npm run typecheck && paseo plugin reload paseo-flows
 # plugin client checks (9) against the real web client: start the test-only servers, run, stop them
 node tests/wsproxy.cjs & python3 tests/spa.py &   # first run: connect to 127.0.0.1:8798 and allow only paseo-flows, saving /tmp/pwtest/paseo-state.json
 NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-client-walkthrough.cjs; pkill -f wsproxy.cjs; pkill -f spa.py
-# step 3 B walkthrough on fakes (20 checks; plugin must be in dry run: touch ~/.paseo-flows/dry-run): same servers, then
-#   NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-b-walkthrough.cjs
+# B walkthrough on fakes: plugin must be in dry run (touch ~/.paseo-flows/dry-run); see the step 4 line below
 # step 3 live test (real agents, ≤6 sessions, needs Felipe's approval): tests/plugin-b-live.cjs, run in stages
 # step 3 live permission check (ONE Haiku session; dry run off; a proposed draft with a scratch workspace origin and agentId ""):
 #   DRAFT_ID=draft-xxxx NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-perm-live.cjs
-# engine and plugin tests (76): cd plugin && npx vitest run
+# engine and plugin tests (101): cd plugin && npx vitest run
+# step 4 walkthrough on fakes (24 checks, results prototypes/screenshots/step4-results.json): same servers and dry run, then
+#   NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-b-walkthrough.cjs
+# step 4 live (approved sessions only; scratch repo with .paseo/flows/scripts/wait-file; dry run off): stages
+#   profiles, plan, launch, allow, status, checknow, merge, fork of tests/plugin-step4-live.cjs (ORIGIN_AGENT, SERVER_ID; SEAT, EXPECT, FLOW per stage)
 # open the prototypes
 open prototypes/A-navigation.html prototypes/B-research.html prototypes/C-operations.html
 ```
@@ -141,6 +144,10 @@ Stable IDs: `ws-*` workspaces, `fl-*` flows, node IDs (`B1`, `B2`, …), `in-*` 
 | 2026-12-14 | A flow whose steps all ended but whose outputs are not delivered stays active as **Ready to merge**. It can be closed without merging. | Issue 14 |
 | 2026-12-14 | A fork with no dependencies is drawn in its source's column, right below it, with a short vertical history edge | A fork in the next column crossed the join edges (issue 15) |
 | 2026-12-14 | **Scope narrowed after reviewing lerenn/paseo-playbooks.** Flows keeps chat-made plans, the findings merge and the deterministic engine. Step 4 uses script steps for waits (not custom CI and lock adapters) and a typed report agent tool (not the fenced block). No LLM manager. Playbooks has no license: borrow ideas, never code. | Felipe chose "narrow". Playbooks already covers fixed YAML pipelines, fallback and quota pacing. |
+| 2026-12-14 | **Script source rule.** A wait step runs only a script from the origin workspace's committed folder `.paseo/flows/scripts/`. The plan names it (`adapter: {script, args}`). The name has no `/`, `\\`, `..` or leading dot. The file must be a regular, executable file inside the folder (real path, no symlink) and tracked by git. The preview shows path, content and sha256. Launch pins the sha256; a later check fails the step if the file changed. It runs with argv (no shell), cwd = the workspace, no stdin, PATH and HOME only, 5 min timeout. Dry run never reads or runs a script. | Scope narrowed; no custom CI or lock adapters. Arbitrary paths or uncommitted files would run unreviewed code. |
+| 2026-12-14 | **Script exit codes.** 0 = done. 75 = not yet: the step keeps waiting, the next check comes after 4, 8, then every 16 min, and an unchanged last output line for 30 min shows the stall warning. Any other code or a timeout = failed. The last non-empty stdout line (200 chars) is the reason. Each check is an outbox command; a crash mid-check runs it again, so scripts must be read-only checks. Check now is an idempotent user event; it never starts a second check while one runs. | Brief for step 4. Backoff on not yet keeps local polling light. |
+| 2026-12-14 | **Cost label** (replaces the "no $" part of the usage decision). Seats and flows show tokens, plus "$X equivalent · not a charge on a plan account" when the provider reports a $ figure. Without one: "Cost not reported by provider". | Felipe's answer for step 4 |
+| 2026-12-14 | **Report agent tool.** Flows seats get a `flow_report` tool through `agent.open.before` (only agents with `flow.id` metadata). Its input is a flat object, validated with `ReportSchema` (a union root is not a valid tool schema). The report is stored per agent and turn; a repeated call replaces it. At `agent.turn.after` the tool report wins; the fenced block is the fallback. Launch pre-approves `{kind: mcp, server: paseo, tool: flow_report}` (Claude's name `mcp__paseo__flow_report`, seen live). Because of this hook, a plugin start, stop or reload reopens every open agent before its next prompt (a running turn is not interrupted). | Closes issue 11 |
 | 2026-12-14 | **Night run answers:** step 4 continues on fakes (C walkthrough, restart mid-wait, stop rules, runbook); Tesselo is simulator and read-only only, with missing contracts listed; 1 small Codex session allowed; local checkpoint commits, never pushed; step 5 may start on fakes only. | Felipe, before the night run. See `docs/night-run.md`. |
 
 ## Open issues
@@ -152,13 +159,13 @@ Stable IDs: `ws-*` workspaces, `fl-*` flows, node IDs (`B1`, `B2`, …), `in-*` 
 7. B's layout draws branch-to-join edges through the fork group box. It is readable, but not clean. Decide in C or in the real build.
 8. Closed: Felipe keeps Accept as the merge default.
 10. Felipe found the profile and template model unclear ("they show different UIs, how fixed are they"). The real UI must explain it: strategy, template, profile. See the 2026-12-14 decision.
-11. Step 3 risk: the engine needs an artifact, a done predicate or a question at each turn end. `agent.turn.after` gives only the outcome. The likely route is an agent tool (`defineAgentTool` via `agent.open.before`), which reopens every open agent before its next prompt. Spiking it needs live sessions and Felipe's approval.
+11. Closed. Seats report through the `flow_report` agent tool; the fenced block is the fallback. Proven live with Claude Haiku and Codex gpt-6-luna. Codex pre-approval of the tool is not verified (its first launch predates the fix).
 12. Closed. Permission prompts show in the Inbox and the inspector with Allow and Deny. Proven live: a Haiku seat's Write prompt was allowed in Flows and the seat finished with a parsed report.
 13. Closed. Usage per attempt, seat and flow is in the snapshot and on cards, inspector and flow bar. Live numbers match `paseo inspect`. Model time per seat is not recorded yet.
 14. Closed. See the Ready to merge decision.
 15. Closed. Drafts have Delete draft (with a confirmation). Fork edges no longer cross (unit test `client/graph-layout.test.ts`).
 16. A flow launched without an origin chat (agentId "") has no parent agent. Only the live permission test uses it. Merging such a flow fails, because there is no chat to deliver to.
-9. C's lock, check and telemetry behavior is simulated. The real adapters (CI, lock service) are not defined yet.
+9. Replaced by script-step waits (step 4). A CI or lock check is a committed read-only script in `.paseo/flows/scripts/`.
 5. Safari moves focus to buttons only with Option+Tab, unless the user changes a Safari setting. This is platform behavior.
 6. Plain scroll pans the canvas. Pinch or ⌘-scroll zooms. Real trackpad feel is not tested in headless runs.
 
@@ -179,3 +186,9 @@ Stable IDs: `ws-*` workspaces, `fl-*` flows, node IDs (`B1`, `B2`, …), `in-*` 
 | 2026-12-14 | Step 3 | dry run | Client screens in `plugin/client/`. B walkthrough on fakes: 16 of 16 in the real web client. `composeDelivery` moved to `shared/delivery.ts`. |
 | 2026-12-14 | Step 3 | live | 5 of 6 Haiku sessions. 7 worker turns, all reports parsed. Page and plugin reload mid-run: no duplicate launch. Merge delivered once. Fixed: a follow-up on a done flow was never sent; the delivery carried ids only (origin could not use it). 61 of 61 tests; walkthrough 16 of 16 after the fixes. All agents archived; dry run restored. |
 | 2026-12-14 | Step 3 | issues 12–15 | Permissions, usage, Ready to merge, draft delete and fork layout. 76 of 76 tests; typecheck clean; audit finds only `client/web.ts`. B walkthrough 20 of 20 on fakes. Live: 1 Haiku session (6 of 6 used). Write prompt allowed in the Flows Inbox; seat done; usage equals `paseo inspect` (6 in, 103406 cache, 827 out). Two earlier launches failed before creating an agent: the daemon rejects a parent that is missing or archived. Agent and scratch workspace archived; dry run restored. |
+| 2026-12-14 | Step 4 | item 1 | Inbox tab counts merge items too (`inboxCount`). `server/engine/reduce.ts` split into `nodes`, `gates`, `waits`, `schedule` (no behaviour change). Removed permission hooks that every `flows.watch` subscription registered again. 76 of 76 tests; typecheck clean. |
+| 2026-12-14 | Step 4 | item 2 | `flow_report` agent tool (`index.server.ts`, `FlowsRuntime.recordToolReport`, store migration 3 `tool_reports`). Offered only to agents with `flow.id` metadata. The tool report wins at `agent.turn.after`; the fenced block is the fallback. A repeated call replaces the stored report. Tool input is a flat object (a union root is not a valid tool schema), validated with `ReportSchema`. Pre-approval via `toolPolicy` is unverified until the live run. 82 of 82 tests. |
+| 2026-12-14 | Step 4 | item 3 | Script waits: `server/scripts.ts` (inspect, list, run), `adapter: {script, args, sha256}` (string kept for replay; launch refuses it), sha256 pinned at launch, `wait.check_now`, dry presets (`flows.dev-check`), `flows.scripts` RPC. Copies of the live and dry DBs replay unchanged (1 and 15 flows). 99 of 99 tests. |
+| 2026-12-14 | Step 4 | items 4–5 | Wait card shows the script, exit and next check; inspector `WaitPanel` (`client/wait.tsx`) shows script, path, pinned sha256, last output, last exit, next check, Check now and dry presets. Plan preview shows each script's path, sha256 and content, with Add wait and Remove. Cost label: tokens plus "$X equivalent · not a charge on a plan account"; "Cost not reported by provider" without $. 101 of 101 tests. |
+| 2026-12-14 | Step 4 | item 6 | Audit finds only `client/web.ts`. `paseo plugin reload paseo-flows`: running. Walkthrough on fakes, 24 of 24 (four new S4 checks: plan-preview scripts, wait card with Check now and three presets, cost label, Inbox count). Results `prototypes/screenshots/step4-results.json`, screenshots `step4-*.png`. Test servers stopped. |
+| 2026-12-14 | Step 4 | live + review | Live in scratch repo `/tmp/flows-step4-scratch`: 3 of 4 Haiku sessions (origin, B1, fork B1a), 1 of 1 Codex (B2, gpt-6-luna). Both providers reported via the `flow_report` tool, none via the block. The first launch used the wrong pre-approval ref, so both tool calls asked permission (allowed in the Flows Inbox); after the fix the Haiku fork reported with no prompt. Wait W1 showed not yet (exit 75, "waiting: no ready file yet"); after `ready` was created, Check now turned it done (exit 0). Merge delivered once (one outbox row, 1 try, one "Flow update" in the origin chat). Results `prototypes/screenshots/step4-live-results.json` (9 of 9). 101 of 101 tests; typecheck clean; walkthrough 24 of 24. Agents and workspace archived, scratch project deleted, `/tmp` folder removed, dry run restored, test servers stopped. flow-27bd402a stays in the live DB. |

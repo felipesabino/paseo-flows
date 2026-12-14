@@ -1,4 +1,4 @@
-// The worker report contract: a turn ends with one fenced `flow-report` JSON block.
+// The worker report contract: a seat calls the flow_report tool; a fenced `flow-report` JSON block is the fallback.
 import { z } from "zod";
 import { FindingSchema, PlanSchema, type Plan } from "./domain";
 
@@ -9,8 +9,24 @@ export const ReportSchema = z.discriminatedUnion("status", [
 ]);
 export type Report = z.output<typeof ReportSchema>;
 
+export const REPORT_TOOL = "flow_report";
+/**
+ * The tool's input. Providers need an object at the schema root, and ReportSchema's root is a union,
+ * so the tool takes this flat object and execute() validates it with ReportSchema.
+ */
+export const ReportToolInput = z.object({
+  status: z.enum(["done", "question", "failed"]),
+  summary: z.string().optional().describe("done: 2-4 sentences"),
+  findings: z.array(FindingSchema).optional().describe("done: one claim each, with sources and limits; may be empty"),
+  question: z.string().optional().describe("question: what you need decided"),
+  options: z.array(z.string()).optional().describe("question: 2-6 short options"),
+  multi: z.boolean().optional().describe("question: true if several options may be picked"),
+  reason: z.string().optional().describe("failed: why you cannot finish"),
+});
+
 export const REPORT_CONTRACT = [
-  "End your turn with exactly one fenced block tagged flow-report that holds JSON, and nothing after it:",
+  `When you finish, call the ${REPORT_TOOL} tool once with your report, then end your turn. Calling it again in the same turn replaces the report.`,
+  `Only if the ${REPORT_TOOL} tool is not available, end your turn instead with exactly one fenced block tagged flow-report that holds the same JSON, and nothing after it:`,
   "```flow-report",
   '{"status":"done","summary":"<2-4 sentences>","findings":[{"id":"F-<step>-1","claim":"<one claim>","sources":["<url or source id>"],"limits":"<what is not verified>"}]}',
   "```",

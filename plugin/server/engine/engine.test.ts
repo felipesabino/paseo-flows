@@ -415,6 +415,7 @@ describe("advisor review fixes", () => {
   it("a fork that would create a cycle or use an unknown profile is rejected", async () => {
     const w = await start();
     expect(w.ev({ type: "node.forked", key: "fx", node: { id: "B9", kind: "seat", profile: "ghost", task: "x", forkOf: "B1" } }).rejected).toMatch(/does not exist/);
+    expect(w.ev({ type: "node.forked", key: "fy", node: { id: "W9", kind: "adapter", adapter: { script: "wait-ci" }, task: "x", forkOf: "B1" } }).rejected).toMatch(/Only a seat/);
     expect(w.flow().planRev).toBe(1);
   });
 

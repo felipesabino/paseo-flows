@@ -4,10 +4,11 @@ import { Pressable, ScrollView, View } from "react-native";
 import type { Flow, Node } from "../shared/domain";
 import { usageShort } from "../shared/usage";
 import { H, layout, type Pt, W } from "./graph-layout";
+import { scriptOf, waitLine } from "./wait";
 import { pinnedProfile, StatusLabel, STATUS_LABEL, T, useUi } from "./ui";
 
 const providerOf = (f: Flow, n: Node) => {
-  if (n.spec.kind !== "seat") return n.spec.kind === "gate" ? "You decide" : n.spec.kind === "join" ? "Join" : "Adapter";
+  if (n.spec.kind !== "seat") return n.spec.kind === "gate" ? "You decide" : n.spec.kind === "join" ? "Join" : scriptOf(n) ? `Script ${scriptOf(n)!.script}` : "Adapter";
   const p = pinnedProfile(f, n.spec.profile);
   return p ? `${p.id} · ${p.provider}${p.model ? ` ${p.model}` : ""}` : n.spec.profile ?? "";
 };
@@ -39,8 +40,9 @@ function StepCard({ f, id, selected, dim, onSelect, absolute }: { f: Flow; id: s
         <T size="sm" muted lines={1} style={{ flexShrink: 1 }}>{providerOf(f, n)}</T>
       </View>
       <T bold lines={1}>{`${id} · ${n.spec.task}`}</T>
-      <T size="sm" muted lines={absolute && n.usage?.turns ? 1 : absolute ? 2 : 3}>{reasonOf(f, n) || " "}</T>
+      <T size="sm" muted lines={absolute && (n.usage?.turns || waitLine(f, n)) ? 1 : absolute ? 2 : 3}>{reasonOf(f, n) || " "}</T>
       {n.usage?.turns ? <T size="sm" muted lines={1}>{`Usage ${usageShort(n.usage)} tokens`}</T> : null}
+      {waitLine(f, n) ? <T size="sm" muted lines={1}>{waitLine(f, n)}</T> : null}
     </Pressable>
   );
 }

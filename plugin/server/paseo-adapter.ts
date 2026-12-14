@@ -3,9 +3,10 @@ import type { PaseoApi } from "@getpaseo/client";
 import { createHash } from "node:crypto";
 import type { PluginHookEvents } from "@getpaseo/plugin/server";
 import type { Command, TurnUsage } from "../shared/domain";
-import { REPORT_CONTRACT } from "../shared/report";
+import { REPORT_CONTRACT, REPORT_TOOL } from "../shared/report";
 import type { Adapter, CheckResult, Inspection } from "./engine/runner";
 import { DefiniteFailure } from "./engine/runner";
+import { runScript } from "./scripts";
 
 /** A stable UUID per operation, so a send can be found in the timeline after a lost receipt. */
 export function messageIdFor(opKey: string) {
@@ -27,7 +28,8 @@ export class PaseoAdapter implements Adapter {
     const p = cmd.profile;
     try {
       const a = await this.paseo.workspaces.ref(o.workspaceId).agents.create({
-        config: { provider: p.model ? `${p.provider}/${p.model}` : p.provider },
+        // Pre-approves only the plugin's own report tool; every other tool still asks. Claude names it mcp__paseo__flow_report (seen live).
+        config: { provider: p.model ? `${p.provider}/${p.model}` : p.provider, toolPolicy: { preapproved: [{ kind: "mcp", server: "paseo", tool: REPORT_TOOL }, { kind: "tool", name: REPORT_TOOL }] } },
         ...(o.agentId ? { parent: o.agentId } : {}), // a flow made without an origin chat has no parent
         title: `${cmd.attemptId} · ${p.id}`,
         metadata: cmd.metadata,
@@ -41,7 +43,7 @@ export class PaseoAdapter implements Adapter {
   }
 
   async send(cmd: Extract<Command, { kind: "send" }>) {
-    await this.post(cmd.agentId, `${cmd.text}\n\nEnd with a flow-report block, as before.`, cmd.opKey);
+    await this.post(cmd.agentId, `${cmd.text}\n\nReport with the flow_report tool (or a flow-report block if the tool is missing), as before.`, cmd.opKey);
   }
 
   async deliver(cmd: Extract<Command, { kind: "deliver" }>) {
@@ -60,9 +62,10 @@ export class PaseoAdapter implements Adapter {
     return { already: false };
   }
 
-  async check(_cmd: Extract<Command, { kind: "check" }>): Promise<CheckResult> {
-    // shortcut: no CI or lock adapters yet (step 4); an unknown check result is never success.
-    throw new Error("No external adapter is configured for this wait.");
+  async check(cmd: Extract<Command, { kind: "check" }>): Promise<CheckResult> {
+    if (!cmd.script) throw new Error("This wait names no script; an unknown check result is never success.");
+    if (!cmd.cwd) return { ok: true, remote: "failed", reason: "The origin workspace directory is unknown, so the script cannot run." };
+    return runScript(cmd.cwd, cmd.script);
   }
 
   async inspect(cmd: Command): Promise<Inspection> {
@@ -91,6 +94,13 @@ export class PaseoAdapter implements Adapter {
       throw definite(e) ? new DefiniteFailure(String(e instanceof Error ? e.message : e)) : e;
     }
   }
+}
+
+/** The origin workspace's checkout directory; the origin agent's cwd if the workspace does not say. */
+export async function workspaceDir(paseo: PaseoApi, workspaceId: string, agentId: string): Promise<string | undefined> {
+  const w = await paseo.workspaces.ref(workspaceId).refresh().catch(() => null);
+  if (w?.workspaceDirectory) return w.workspaceDirectory;
+  return agentId ? (await paseo.agents.ref(agentId).refresh().catch(() => null))?.agent.cwd ?? undefined : undefined;
 }
 
 /** The assistant text of the agent's last turn: every assistant message after the last user message. */

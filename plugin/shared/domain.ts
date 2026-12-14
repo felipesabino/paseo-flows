@@ -2,6 +2,16 @@
 import { z } from "zod";
 
 // ---------- boundary: a plan the origin agent submits or the user edits ----------
+/** A file name inside `.paseo/flows/scripts/`: no path separators, no leading dot, no "..". */
+export const SCRIPT_NAME = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const SCRIPTS_DIR = ".paseo/flows/scripts";
+/** An adapter step runs a script committed in the origin workspace. `sha256` is pinned at launch. */
+export const ScriptRefSchema = z.object({
+  script: z.string().regex(SCRIPT_NAME, `a file name in ${SCRIPTS_DIR}, without "/" or ".."`),
+  args: z.array(z.string().max(200)).max(20).default([]),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
+export type ScriptRef = z.output<typeof ScriptRefSchema>;
 export const PlanNodeSchema = z.object({
   id: z.string().regex(/^[A-Za-z][\w-]{0,40}$/),
   kind: z.enum(["seat", "adapter", "gate", "join"]),
@@ -10,7 +20,8 @@ export const PlanNodeSchema = z.object({
   /** History only: a fork records where it came from and never blocks scheduling. */
   forkOf: z.string().optional(),
   profile: z.string().optional(),
-  adapter: z.string().optional(),
+  /** A string is a pre-step-4 adapter name, kept so old flows replay; new flows need a script. */
+  adapter: z.union([z.string(), ScriptRefSchema]).optional(),
   required: z.boolean().default(true),
   group: z.string().optional(),
 });
@@ -61,7 +72,8 @@ export type TurnUsage = { inputTokens?: number; cachedInputTokens?: number; outp
 export type Usage = { inputTokens: number; cachedInputTokens: number; outputTokens: number; costUsd: number; turns: number; pricedTurns: number };
 export const TERMINAL: readonly TaskStatus[] = ["done", "failed", "cancelled"];
 
-export type Origin = { hostId: string; workspaceId: string; agentId: string };
+/** `cwd` is the origin workspace's directory, resolved by the server; scripts run there. */
+export type Origin = { hostId: string; workspaceId: string; agentId: string; cwd?: string };
 
 export type Attempt = {
   id: string; // `${nodeId}#${n}`
@@ -76,6 +88,8 @@ export type Attempt = {
   turnId?: string;
   checkpoint?: string;
   result?: { kind: "done" | "failed" | "canceled"; detail?: string };
+  /** How the turn reported: the flow_report tool, or the fenced block fallback. */
+  reportVia?: "tool" | "block";
   usage?: Usage;
 };
 
@@ -115,12 +129,17 @@ export type Wait = {
   backoff: number; // minutes, grows on transport failure
   nextCheckAt: number; // minutes since epoch (engine clock)
   lastOkAt?: number;
-  lastProgress?: { value: number; at: number };
+  /** A changed value is progress: a job's percentage, or a script's last output line. */
+  lastProgress?: { value: number | string; at: number };
   remote: "unknown" | "running" | "succeeded" | "failed";
   lease?: { holder: string; mine: boolean };
   /** opKey of the check command in flight; prevents a second check before the first answers. */
   inflight?: string;
   checks: number;
+  /** Script waits: the script name and what its last run printed and returned. */
+  script?: string;
+  lastExit?: number;
+  lastOutput?: string;
 };
 
 export type Action = {
@@ -185,11 +204,12 @@ export type EngineEvent =
   | E<"op.failed", { opKey: string; error: string }>
   | E<"op.reconciled", { opKey: string; happened: boolean; agentId?: string; receipt?: string }>
   | E<"node.forked", { node: z.input<typeof PlanNodeSchema> }>
-  | E<"turn.completed", { agentId: string; turnId: string; outcome: "completed" | "failed" | "canceled"; artifact?: Artifact; predicateMet?: boolean; error?: string; findings?: Finding[]; summary?: string; usage?: TurnUsage }>
-  | E<"turn.asked", { agentId: string; turnId: string; question: string; options: string[]; multi: boolean; usage?: TurnUsage }>
+  | E<"turn.completed", { agentId: string; turnId: string; outcome: "completed" | "failed" | "canceled"; artifact?: Artifact; predicateMet?: boolean; error?: string; findings?: Finding[]; summary?: string; usage?: TurnUsage; via?: "tool" | "block" }>
+  | E<"turn.asked", { agentId: string; turnId: string; question: string; options: string[]; multi: boolean; usage?: TurnUsage; via?: "tool" | "block" }>
   | E<"action.answered", { actionId: string; version: number; choice?: string; text: string }>
   | E<"wait.started", { nodeId: string; condition: string; jobHandle?: string; every?: number }>
-  | E<"wait.checked", { waitId: string; ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: { holder: string; mine: boolean } }>
+  | E<"wait.checked", { waitId: string; ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: { holder: string; mine: boolean }; exit?: number; output?: string; reason?: string }>
+  | E<"wait.check_now", { waitId: string }>
   | E<"clock.tick", {}>
   | E<"merge.previewed", { mergeId: string; decisions: Record<string, MergeDecision> }>
   | E<"merge.confirmed", { mergeId: string }>
@@ -205,7 +225,7 @@ export type EventType = EngineEvent["type"];
 export type Command =
   | { kind: "launch"; opKey: string; flowId: string; attemptId: string; profile: Profile; brief: string; metadata: Record<string, string> }
   | { kind: "send"; opKey: string; flowId: string; attemptId: string; agentId: string; text: string }
-  | { kind: "check"; opKey: string; flowId: string; waitId: string; jobHandle?: string }
+  | { kind: "check"; opKey: string; flowId: string; waitId: string; jobHandle?: string; script?: ScriptRef; cwd?: string }
   | { kind: "deliver"; opKey: string; flowId: string; mergeId: string; agentId: string; text: string }
   | { kind: "reconcile"; opKey: string; flowId: string; target: string; note: string }
   | { kind: "permit"; opKey: string; flowId: string; agentId: string; requestId: string; behavior: "allow" | "deny"; message?: string };

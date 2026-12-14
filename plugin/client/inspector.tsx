@@ -8,6 +8,7 @@ import type { Flow } from "../shared/domain";
 import { openPermissions } from "../shared/domain";
 import { usageLong, usageShort } from "../shared/usage";
 import { Permission } from "./inbox";
+import { WaitPanel } from "./wait";
 import type { Report } from "../shared/report";
 import { DevPermissionRpc, DevTurnRpc } from "../shared/rpc";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, pinnedProfile, Row, Section, StatusLabel, T, useAct, useUi } from "./ui";
@@ -38,6 +39,7 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
         {seat ? <T size="sm" muted>{`Usage: ${usageLong(n.usage)}`}</T> : null}
         {seat ? <T size="sm" muted>{p ? `Profile ${p.id} v${p.v} · ${p.provider}${p.model ? ` ${p.model}` : ""} · ${p.role} · ${p.access}` : `Profile ${n.spec.profile}`}</T> : null}
       </View>
+      {n.spec.kind === "adapter" ? <WaitPanel f={f} n={n} /> : null}
       {perms.map((a) => <Permission key={a.id} f={f} a={a} />)}
       {open && !open.permission ? <Card><T>{`${id} asked: ${open.question}`}</T><Btn label="Answer in Inbox" primary onPress={onGoInbox} /></Card> : null}
       {seat ? (
@@ -56,7 +58,7 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
       {seat ? (
         <Section title={`Attempts (${attempts.length})`}>
           {attempts.length ? attempts.map((a) => (
-            <T key={a.id} size="sm">{`#${a.n} via ${a.via} · ${a.profile} · agent ${a.agentId ?? "not started"} · ${a.result ? `${a.result.kind}${a.result.detail ? `: ${a.result.detail}` : ""}` : "no result yet"}${a.text ? ` · sent "${a.text}"` : ""}${a.usage ? ` · ${usageShort(a.usage)} tokens` : ""}`}</T>
+            <T key={a.id} size="sm">{`#${a.n} via ${a.via} · ${a.profile} · agent ${a.agentId ?? "not started"} · ${a.result ? `${a.result.kind}${a.result.detail ? `: ${a.result.detail}` : ""}` : "no result yet"}${a.text ? ` · sent "${a.text}"` : ""}${a.usage ? ` · ${usageShort(a.usage)} tokens` : ""}${a.reportVia ? ` · reported via ${a.reportVia === "tool" ? "flow_report tool" : "flow-report block"}` : ""}`}</T>
           )) : <T size="sm" muted>Not launched yet.</T>}
           {closedPerms.map((a) => <T key={a.id} size="sm" muted>{`${a.question.replace("Waiting for permission: ", "Permission ")} · ${a.resolution ?? a.status}`}</T>)}
         </Section>

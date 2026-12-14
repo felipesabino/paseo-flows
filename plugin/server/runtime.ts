@@ -5,14 +5,15 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PluginHookEvents } from "@getpaseo/plugin/server";
-import type { EngineEvent, Origin, Plan, Profile, TurnUsage } from "../shared/domain";
-import { openPermissions } from "../shared/domain";
-import { parsePlan, parseReport, planContract } from "../shared/report";
+import type { Command, EngineEvent, Origin, Plan, Profile, TurnUsage } from "../shared/domain";
+import { openPermissions, SCRIPTS_DIR } from "../shared/domain";
+import { parsePlan, parseReport, planContract, ReportSchema } from "../shared/report";
 import type { Snapshot, UserAction } from "../shared/rpc";
-import type { Adapter } from "./engine/runner";
+import type { Adapter, CheckResult } from "./engine/runner";
 import { Runner } from "./engine/runner";
 import type { Report } from "../shared/report";
-import { describePermission, lastTurnText, lastTurnUsage, PaseoAdapter, pendingPermissions } from "./paseo-adapter";
+import { describePermission, lastTurnText, lastTurnUsage, PaseoAdapter, pendingPermissions, workspaceDir } from "./paseo-adapter";
+import { inspectScript, listScripts, NOT_YET, type ScriptInfo } from "./scripts";
 import { Store } from "./store";
 
 /** Default profiles from handoff contract 3. Saving one creates a new version. */
@@ -28,11 +29,24 @@ const SEED: Omit<Profile, "v">[] = [
 const minutes = () => Date.now() / 60000;
 const TICK_MS = 30_000;
 
-/** Dry-run adapter: answers like Paseo, touches nothing. */
+type DryCheck = "not_yet" | "done" | "failed";
+const DRY_CHECKS: Record<DryCheck, CheckResult> = {
+  not_yet: { ok: true, remote: "running", exit: NOT_YET, output: "Dry run: script not run (simulated not yet)" },
+  done: { ok: true, remote: "succeeded", exit: 0, output: "Dry run: simulated done" },
+  failed: { ok: true, remote: "failed", exit: 1, output: "Dry run: simulated failure", reason: "Dry run: simulated failure" },
+};
+/** In dry run a script is never read or run; the preview shows this stand-in. */
+const dryScript = (name: string): ScriptInfo => {
+  const content = `#!/bin/sh\n# Dry run: Flows never reads or runs ${name}.\nexit ${NOT_YET}\n`;
+  return { ok: true, name, path: `${SCRIPTS_DIR}/${name}`, content, sha256: createHash("sha256").update(content).digest("hex") };
+};
+
+/** Dry-run adapter: answers like Paseo, touches nothing. Script checks return the preset chosen in Simulate (default: not yet). */
 class DryAdapter implements Adapter {
+  presets = new Map<string, DryCheck>();
   async launch(cmd: { opKey: string }) { return { agentId: `dry-${createHash("sha256").update(cmd.opKey).digest("hex").slice(0, 8)}` }; }
   async send() {}
-  async check() { return { ok: true, remote: "running" as const }; }
+  async check(cmd: Extract<Command, { kind: "check" }>) { return cmd.script ? DRY_CHECKS[this.presets.get(`${cmd.flowId}/${cmd.waitId}`) ?? "not_yet"] : { ok: true, remote: "running" as const }; }
   async deliver(cmd: { opKey: string }) { return { receipt: `dry-${cmd.opKey}` }; }
   async permit() { return { already: false }; }
   async inspect() { return { found: false as const }; }
@@ -41,6 +55,7 @@ class DryAdapter implements Adapter {
 export class FlowsRuntime {
   readonly store: Store;
   private runner: Runner | null = null;
+  private dryAdapter = new DryAdapter();
   private paseo: PaseoApi | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<(s: Snapshot) => void>();
@@ -58,7 +73,7 @@ export class FlowsRuntime {
   attach(paseo: PaseoApi) {
     if (this.paseo) return;
     this.paseo = paseo;
-    const adapter: Adapter = this.dry ? new DryAdapter() : new PaseoAdapter(paseo, (id) => this.store.state.flows[id]?.origin);
+    const adapter: Adapter = this.dry ? this.dryAdapter : new PaseoAdapter(paseo, (id) => this.store.state.flows[id]?.origin);
     this.runner = new Runner(this.store, adapter, minutes);
     if (this.dry) console.log("[flows] dry run: no agent will be created or messaged");
     void this.runner.recover().then(() => { this.changed(); return this.reconcilePermissions(); }, (e) => console.error("[flows] recover failed", e));
@@ -102,7 +117,8 @@ export class FlowsRuntime {
 
   async requestPlan(origin: Origin, goal: string) {
     if (this.dry) return this.devSeed(origin, goal);
-    const draft = { id: `draft-${randomUUID().slice(0, 8)}`, origin, goal, status: "requested" as const, created: minutes() };
+    const cwd = await workspaceDir(this.paseo!, origin.workspaceId, origin.agentId);
+    const draft = { id: `draft-${randomUUID().slice(0, 8)}`, origin: { ...origin, ...(cwd ? { cwd } : {}) }, goal, status: "requested" as const, created: minutes() };
     this.store.saveDraft(draft);
     const profiles = [...new Set(this.store.profiles().map((p) => p.id))];
     await this.paseo!.agents.ref(origin.agentId).send(planContract(goal, profiles), { activeTurnBehavior: "queue" });
@@ -110,10 +126,35 @@ export class FlowsRuntime {
     return { draftId: draft.id };
   }
 
-  launch(draftId: string, plan: Plan) {
+  /** A script in the origin workspace, checked (dry run: a stand-in, never read). */
+  private script(cwd: string | undefined, name: string): Promise<ScriptInfo> {
+    if (this.dry) return Promise.resolve(dryScript(name));
+    if (!cwd) return Promise.resolve({ ok: false, name, error: "The origin workspace directory is unknown." });
+    return inspectScript(cwd, name);
+  }
+
+  async scripts(draftId: string, names: string[]) {
+    const d = this.store.drafts().find((x) => x.id === draftId);
+    if (!d) return { scripts: [] };
+    const listed = this.dry ? [dryScript("wait-ci")] : d.origin.cwd ? await listScripts(d.origin.cwd) : [];
+    const extra = await Promise.all(names.filter((n) => !listed.some((s) => s.name === n)).map((n) => this.script(d.origin.cwd, n)));
+    return { scripts: [...listed, ...extra], dir: d.origin.cwd };
+  }
+
+  async launch(draftId: string, input: Plan) {
     const d = this.store.drafts().find((x) => x.id === draftId);
     if (!d) return { rejected: `Unknown draft ${draftId}.` };
     if (d.status === "launched") return { rejected: "This plan was already launched." };
+    // Each script step is checked now and its sha256 pinned; a check later fails the step if the file changed.
+    const nodes: Plan["nodes"] = [];
+    for (const n of input.nodes) {
+      if (n.kind !== "adapter") { nodes.push(n); continue; }
+      if (typeof n.adapter !== "object") return { rejected: `Step ${n.id} must name a script committed in ${SCRIPTS_DIR}.` };
+      const info = await this.script(d.origin.cwd, n.adapter.script);
+      if (!info.ok) return { rejected: `Step ${n.id}: ${info.error}` };
+      nodes.push({ ...n, adapter: { ...n.adapter, sha256: info.sha256 } });
+    }
+    const plan = { ...input, nodes };
     const flowId = `flow-${draftId.slice(6)}`;
     const contextHash = createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 12);
     const r = this.ingest({ type: "flow.created", key: `${flowId}:created`, flowId, origin: d.origin, plan, contextHash, profiles: this.store.profiles() } as Omit<EngineEvent, "at">);
@@ -183,15 +224,31 @@ export class FlowsRuntime {
     } finally { this.reconciling = false; }
   }
 
+  /** The flow_report tool: validates the report and keeps it for the agent's current turn, replacing an earlier call. */
+  async recordToolReport(paseo: PaseoApi, agent: { id: string; metadata?: Record<string, unknown> | null }, input: unknown): Promise<{ text: string; isError?: boolean }> {
+    this.attach(paseo);
+    const flowId = agent.metadata?.["flow.id"];
+    const f = typeof flowId === "string" ? this.store.state.flows[flowId] : undefined;
+    if (!f || !Object.values(f.attempts).some((a) => a.agentId === agent.id)) return { isError: true, text: "Only a seat of a running Flows flow can report." };
+    const r = ReportSchema.safeParse(input);
+    if (!r.success) return { isError: true, text: `Report not recorded: ${r.error.issues[0]?.path.join(".")} ${r.error.issues[0]?.message}. Fix it and call the tool again.` };
+    const turnId = (await paseo.agents.ref(agent.id).refresh())?.agent.activeTurn?.turnId;
+    if (!turnId) return { isError: true, text: "Report not recorded: no active turn was found. End your reply with a flow-report block instead." };
+    this.store.saveToolReport(agent.id, turnId, r.data);
+    return { text: "Report recorded for this turn. Calling the tool again replaces it. End your turn now; no flow-report block is needed." };
+  }
+
   private async onWorkerTurn(paseo: PaseoApi, flowId: string, agentId: string, turnId: string, outcome: { kind: string; error?: { message: string }; reason?: string }) {
     const key = `turn:${agentId}:${turnId}`; // one key per turn: classified once
     const usage = await lastTurnUsage(paseo, agentId).catch((e) => { console.error("[flows] usage read failed", e); return undefined; });
+    const tool = this.store.takeToolReport(agentId, turnId); // after the await: a reload in between keeps the report
     if (outcome.kind !== "completed") {
       return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: outcome.kind === "canceled" ? "canceled" : "failed", error: outcome.error?.message ?? outcome.reason, usage } as Omit<EngineEvent, "at">);
     }
+    if (tool) return this.applyReport(flowId, agentId, turnId, tool, usage, "tool");
     const r = parseReport(await lastTurnText(paseo, agentId));
-    if (!r.ok) return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: "failed", error: r.error, usage } as Omit<EngineEvent, "at">);
-    return this.applyReport(flowId, agentId, turnId, r.report, usage);
+    if (!r.ok) return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: "failed", error: `${r.error} The flow_report tool was not called either.`, usage } as Omit<EngineEvent, "at">);
+    return this.applyReport(flowId, agentId, turnId, r.report, usage, "block");
   }
 
   // ---------- dry run only ----------
@@ -214,7 +271,17 @@ export class FlowsRuntime {
     const n = this.store.state.flows[flowId]?.nodes[nodeId];
     const a = n && this.store.state.flows[flowId].attempts[n.attempts[n.attempts.length - 1]];
     if (!a?.agentId) return { applied: false, rejected: `Step ${nodeId} has no session.` };
-    const r = this.applyReport(flowId, a.agentId, `dry-${randomUUID().slice(0, 8)}`, report, { inputTokens: 1200, cachedInputTokens: 800, outputTokens: 300 });
+    // Claude reports a $ figure, Codex does not: dry seats show both cost labels.
+    const claude = Object.values(this.store.state.flows[flowId].profiles).find((p) => p.id === n.spec.profile)?.provider === "claude";
+    const r = this.applyReport(flowId, a.agentId, `dry-${randomUUID().slice(0, 8)}`, report, { inputTokens: 1200, cachedInputTokens: 800, outputTokens: 300, ...(claude ? { costUsd: 0.042 } : {}) });
+    return { applied: r.applied, rejected: r.rejected };
+  }
+
+  /** Dry run only: the next check of this script wait returns `result`, and it runs now. */
+  devCheck(flowId: string, waitId: string, result: DryCheck) {
+    if (!this.dry) return { applied: false, rejected: "Only in dry run." };
+    this.dryAdapter.presets.set(`${flowId}/${waitId}`, result);
+    const r = this.ingest({ type: "wait.check_now", key: `dev-check:${randomUUID()}`, flowId, waitId } as Omit<EngineEvent, "at">);
     return { applied: r.applied, rejected: r.rejected };
   }
 
@@ -238,10 +305,10 @@ export class FlowsRuntime {
     return { deleted: true };
   }
 
-  private applyReport(flowId: string, agentId: string, turnId: string, rep: Report, usage?: TurnUsage) {
+  private applyReport(flowId: string, agentId: string, turnId: string, rep: Report, usage?: TurnUsage, via?: "tool" | "block") {
     const key = `turn:${agentId}:${turnId}`;
-    if (rep.status === "question") return this.ingest({ type: "turn.asked", key, flowId, agentId, turnId, question: rep.question, options: rep.options, multi: rep.multi, usage } as Omit<EngineEvent, "at">);
-    if (rep.status === "failed") return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: "failed", error: rep.reason, usage } as Omit<EngineEvent, "at">);
+    if (rep.status === "question") return this.ingest({ type: "turn.asked", key, flowId, agentId, turnId, question: rep.question, options: rep.options, multi: rep.multi, usage, via } as Omit<EngineEvent, "at">);
+    if (rep.status === "failed") return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: "failed", error: rep.reason, usage, via } as Omit<EngineEvent, "at">);
     const f = this.store.state.flows[flowId];
     const node = Object.values(f?.attempts ?? {}).filter((a) => a.agentId === agentId).sort((a, b) => b.n - a.n)[0]?.nodeId;
     const rev = (node ? f.nodes[node].outputRev : 0) + 1;
@@ -249,7 +316,7 @@ export class FlowsRuntime {
     return this.ingest({
       type: "turn.completed", key, flowId, agentId, turnId, outcome: "completed", predicateMet: true,
       artifact: { uri: `flows://${flowId}/${node}/${rev}`, digest: `sha256:${createHash("sha256").update(body).digest("hex").slice(0, 16)}`, rev },
-      findings: rep.findings, summary: rep.summary, usage,
+      findings: rep.findings, summary: rep.summary, usage, via,
     } as Omit<EngineEvent, "at">);
   }
 }

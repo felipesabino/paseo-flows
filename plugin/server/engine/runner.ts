@@ -2,7 +2,8 @@
 import type { Command, EngineEvent } from "../../shared/domain";
 import type { Store } from "../store";
 
-export type CheckResult = { ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: { holder: string; mine: boolean } };
+/** `exit`, `output` and `reason` come from a script check: its exit code, last stdout line, and why it failed. */
+export type CheckResult = { ok: boolean; remote?: "running" | "succeeded" | "failed"; progress?: number; lease?: { holder: string; mine: boolean }; exit?: number; output?: string; reason?: string };
 /** What a lost receipt looks like after inspecting the remote side. */
 export type Inspection = { found: true; agentId?: string; receipt?: string } | { found: false } | { inconclusive: string };
 
@@ -69,7 +70,8 @@ export class Runner {
   async recover() {
     for (const row of this.store.outbox("dispatching")) {
       const cmd = row.cmd;
-      if (cmd.kind === "check" || cmd.kind === "reconcile") { this.store.mark(cmd.opKey, "pending"); continue; } // read-only: redo
+      // Read-only, so it is run again. Script checks must therefore be read-only too (docs/progress.md).
+      if (cmd.kind === "check" || cmd.kind === "reconcile") { this.store.mark(cmd.opKey, "pending"); continue; }
       const seen = await this.adapter.inspect(cmd).catch((x) => ({ inconclusive: String(x) }) as Inspection);
       this.settle(cmd, seen, "lost at restart");
     }

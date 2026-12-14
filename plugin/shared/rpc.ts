@@ -23,6 +23,7 @@ export const UserActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("flow.resumed"), key, flowId }),
   z.object({ type: z.literal("flow.cancelled"), key, flowId }),
   z.object({ type: z.literal("permission.answered"), key, flowId, actionId: z.string(), version: z.number().int(), behavior: z.enum(["allow", "deny"]), message: z.string().max(2000).optional() }),
+  z.object({ type: z.literal("wait.check_now"), key, flowId, waitId: z.string() }),
   z.object({ type: z.literal("op.reconciled"), key, flowId, opKey: z.string(), happened: z.boolean(), agentId: z.string().optional(), receipt: z.string().optional() }),
 ]);
 export type UserAction = z.infer<typeof UserActionSchema>;
@@ -47,5 +48,10 @@ export const SaveProfileRpc = defineRpc({ name: "flows.save-profile", input: Pro
 export const DevTurnRpc = defineRpc({ name: "flows.dev-turn", input: z.object({ flowId: z.string(), nodeId: z.string(), report: ReportSchema }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
 /** Dry run only: the seat's session asks for a tool permission. */
 export const DevPermissionRpc = defineRpc({ name: "flows.dev-permission", input: z.object({ flowId: z.string(), nodeId: z.string() }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
+/** Dry run only: the next result of a script wait's check, then an immediate check. */
+export const DevCheckRpc = defineRpc({ name: "flows.dev-check", input: z.object({ flowId: z.string(), waitId: z.string(), result: z.enum(["not_yet", "done", "failed"]) }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });
+export type ScriptView = { ok: true; name: string; path: string; content: string; sha256: string } | { ok: false; name: string; error: string };
+/** The scripts a draft may wait on: every tracked script of the origin workspace's folder, plus the names given. */
+export const ScriptsRpc = defineRpc({ name: "flows.scripts", input: z.object({ draftId: z.string(), names: z.array(z.string().max(80)).max(20) }), output: z.custom<{ scripts: ScriptView[]; dir?: string }>((v) => typeof v === "object" && v !== null) });
 /** Deletes a draft that was never launched. */
 export const DeleteDraftRpc = defineRpc({ name: "flows.delete-draft", input: z.object({ draftId: z.string() }), output: z.object({ deleted: z.boolean(), rejected: z.string().optional() }) });

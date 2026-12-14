@@ -6,7 +6,7 @@ import type { Flow, Origin } from "../shared/domain";
 import { usageLong } from "../shared/usage";
 import { RequestPlanRpc, type Snapshot, WatchSub } from "../shared/rpc";
 import { FlowGraph, StepList } from "./graph";
-import { Inbox, openActions } from "./inbox";
+import { Inbox, inboxCount as countInbox } from "./inbox";
 import { Inspector } from "./inspector";
 import { mergeBasis, readyToMerge } from "../shared/delivery";
 import { MergePanel, usePreview } from "./merge";
@@ -38,7 +38,7 @@ export function FlowsScreen({ theme, layout, params, navigation, host }: PluginS
   const flow = current?.startsWith("flow:") ? snap.flows[current.slice(5)] : undefined;
   const draft = current?.startsWith("draft:") ? snap.drafts.find((d) => d.id === current.slice(6)) : undefined;
   const pick = (s: string) => { setSel(s); setNode(undefined); setTab("flow"); };
-  const inboxCount = openActions(snap.flows).length;
+  const inboxCount = countInbox(snap.flows);
 
   return (
     <UiContext.Provider value={{ theme, compact: layout.compact, snap }}>

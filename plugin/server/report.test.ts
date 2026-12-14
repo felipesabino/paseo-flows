@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parsePlan, parseReport } from "../shared/report";
+import { costText } from "../shared/usage";
 import { messageIdFor } from "./paseo-adapter";
 
 const block = (tag: string, body: string) => "Some prose.\n```" + tag + "\n" + body + "\n```\n";
@@ -42,5 +43,16 @@ describe("message ids", () => {
     expect(messageIdFor("f1:B1#2:answer")).toBe(messageIdFor("f1:B1#2:answer"));
     expect(messageIdFor("f1:B1#2:answer")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(messageIdFor("a")).not.toBe(messageIdFor("b"));
+  });
+});
+
+describe("cost label", () => {
+  const u = (costUsd: number, pricedTurns: number, turns = 1) => ({ inputTokens: 10, cachedInputTokens: 0, outputTokens: 5, costUsd, turns, pricedTurns });
+  it("shows the provider's $ as an equivalent, never as a charge", () => {
+    expect(costText(u(0.0421, 1))).toBe("$0.042 equivalent · not a charge on a plan account");
+    expect(costText(u(1.5, 1, 2))).toBe("$1.50 equivalent (1 of 2 turns priced) · not a charge on a plan account");
+  });
+  it("says so when the provider reports no cost", () => {
+    expect(costText(u(0, 0))).toBe("Cost not reported by provider");
   });
 });

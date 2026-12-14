@@ -7,11 +7,14 @@ import { Btn, Card, ErrorText, Field, Option, Outgoing, T, useAct, useUi } from 
 
 export const openActions = (flows: Record<string, Flow>) =>
   Object.values(flows).flatMap((f) => Object.values(f.actions).filter((a) => a.status === "open").map((a) => ({ f, a })));
+const mergeItems = (flows: Record<string, Flow>) => Object.values(flows).filter((f) => f.state !== "cancelled" && Object.keys(mergeBasis(f)).length);
+/** Open questions, gates and permissions plus flows with findings to merge: the tab and the header count the same items. */
+export const inboxCount = (flows: Record<string, Flow>) => openActions(flows).length + mergeItems(flows).length;
 
 export function Inbox({ onOpenFlow, onReviewMerge }: { onOpenFlow: (flowId: string, nodeId?: string) => void; onReviewMerge: (flowId: string) => void }) {
   const { snap } = useUi();
   const items = openActions(snap.flows);
-  const merges = Object.values(snap.flows).filter((f) => f.state !== "cancelled" && Object.keys(mergeBasis(f)).length);
+  const merges = mergeItems(snap.flows);
   return (
     <View style={{ gap: 12 }}>
       <T size="lg" bold>{`Inbox · ${items.length + merges.length} need${items.length + merges.length === 1 ? "s" : ""} you`}</T>

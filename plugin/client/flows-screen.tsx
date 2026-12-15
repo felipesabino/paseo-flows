@@ -8,9 +8,9 @@ import { RequestPlanRpc, type Snapshot, WatchSub } from "../shared/rpc";
 import { FlowGraph, StepList } from "./graph";
 import { Inbox, inboxCount as countInbox } from "./inbox";
 import { Inspector } from "./inspector";
-import { mergeBasis, readyToMerge } from "../shared/delivery";
+import { readyToMerge } from "../shared/delivery";
 import { findNextFlowPlan } from "../shared/report";
-import { MergePanel, usePreview } from "./merge";
+import { MergePanel } from "./merge";
 import { NextFlowCard } from "./next-flow";
 import { PlanPreview } from "./plan";
 import { ArenaPanel, InterrogatePanel } from "./arena";
@@ -73,7 +73,7 @@ export function FlowsScreen({ theme, layout, params, navigation, host }: PluginS
               {!flow && !draft ? <T muted>No flow yet. Run /flow in a chat to plan one{snap.dry ? ", or press New demo flow" : ""}.</T> : null}
             </>
           ) : null}
-          {tab === "inbox" ? <Inbox onOpenFlow={(id, n) => { pick(`flow:${id}`); setNode(n); }} onReviewMerge={(id) => { pick(`flow:${id}`); setMergeFor({ flowId: id, mergeId: "" }); }} /> : null}
+          {tab === "inbox" ? <Inbox onOpenFlow={(id, n) => { pick(`flow:${id}`); setNode(n); }} /> : null}
           {tab === "profiles" ? <Profiles /> : null}
         </ScrollView>
       </View>
@@ -112,7 +112,7 @@ function Picker({ live, finished, drafts, current, onPick }: { live: Flow[]; fin
   );
 }
 
-const stateLabel = (f: Flow) => (readyToMerge(f) ? "Ready to merge" : f.state);
+const stateLabel = (f: Flow) => (readyToMerge(f) ? "Delivering" : f.state);
 
 function FlowBar({ f }: { f: Flow }) {
   const { theme } = useUi();
@@ -128,20 +128,19 @@ function FlowBar({ f }: { f: Flow }) {
           <T size="sm" muted>{`Flow usage: ${usageLong(f.usage)}`}</T>
         </View>
         <Row>
-          <T bold tone={stateTone}>{readyToMerge(f) ? "Ready to merge" : `Flow ${f.state}`}</T>
+          <T bold tone={stateTone}>{readyToMerge(f) ? "Delivering" : `Flow ${f.state}`}</T>
           <View testID="models"><T>{`Models ${slotsUsed(f)}/${f.plan.maxActive}`}</T></View>
           {f.state === "running" ? <Btn small label="Pause" disabled={busy} onPress={() => run({ type: "flow.paused", flowId: f.id })} /> : null}
           {f.state === "paused" ? <Btn small label="Resume" disabled={busy} onPress={() => run({ type: "flow.resumed", flowId: f.id })} /> : null}
           {f.state === "running" || f.state === "paused" ? <Btn small label="Cancel flow" onPress={() => setConfirm(true)} /> : null}
-          {readyToMerge(f) ? <Btn small label="Close without merging" onPress={() => setConfirm(true)} /> : null}
         </Row>
       </Row>
       {confirm ? (
         <View accessibilityRole="alert" style={{ gap: 6 }}>
-          <T bold>{readyToMerge(f) ? "Close this flow without merging?" : "Cancel this flow?"}</T>
-          <T>{readyToMerge(f) ? "Findings not yet merged are never sent to the origin chat. The flow moves to Finished." : "Open questions close and no new turn starts. Remote work needs its own cancellation."}</T>
+          <T bold>Cancel this flow?</T>
+          <T>Open questions close and no new turn starts. Remote work needs its own cancellation.</T>
           <Row>
-            <Btn small primary label={readyToMerge(f) ? "Yes, close it" : "Yes, cancel the flow"} disabled={busy} onPress={async () => { await run({ type: "flow.cancelled", flowId: f.id }); setConfirm(false); }} />
+            <Btn small primary label="Yes, cancel the flow" disabled={busy} onPress={async () => { await run({ type: "flow.cancelled", flowId: f.id }); setConfirm(false); }} />
             <Btn small label="Keep it" onPress={() => setConfirm(false)} />
           </Row>
         </View>
@@ -157,19 +156,14 @@ function FlowView({ f, node, setNode, navigation, onGoInbox, onStartedFlow, merg
   const [view, setView] = useState<"graph" | "list">("graph");
   const [needsOnly, setNeedsOnly] = useState(false);
   const [stepPanel, setStepPanel] = useState(false);
-  const preview = usePreview(f, (id) => { setMergeId(id); setStepPanel(false); });
-  const ready = Object.keys(mergeBasis(f));
   const needs = Object.values(f.nodes).filter((n) => n.status === "needs_input").length;
   const handoff = findNextFlowPlan(f);
-  // The inbox asks for a merge with an empty id: start the server preview once.
-  useEffect(() => { if (mergeId === "") void preview.start(); }, [mergeId]);
   const list = compact || view === "list";
   const [paneW, setPaneW] = useState(Infinity);
   const stacked = compact || paneW < 760;
-  const m = mergeId ? f.merges[mergeId] : undefined;
   const showMerge = mergeId !== undefined && (!node || stepPanel === false);
   const select = (id?: string) => { setNode(id); setStepPanel(true); };
-  const panel = showMerge && mergeId ? <MergePanel f={f} mergeId={mergeId} onPreviewed={(id) => { setMergeId(id); setStepPanel(false); }} onClose={() => setMergeId(undefined)} />
+  const panel = showMerge && mergeId ? <MergePanel f={f} mergeId={mergeId} onClose={() => setMergeId(undefined)} />
     : node ? <Inspector key={node} f={f} id={node} navigation={navigation} onGoInbox={onGoInbox} onStartedFlow={onStartedFlow} />
     : <T muted>Select a step to see its status, attempts and findings.</T>;
   return (
@@ -177,11 +171,8 @@ function FlowView({ f, node, setNode, navigation, onGoInbox, onStartedFlow, merg
       <Row>
         {!compact ? <><Btn small role="tab" label="Graph" selected={view === "graph"} onPress={() => setView("graph")} /><Btn small role="tab" label="List" selected={view === "list"} onPress={() => setView("list")} /></> : null}
         <Btn small label={`Needs you (${needs})`} selected={needsOnly} onPress={() => setNeedsOnly(!needsOnly)} testID="needs-filter" />
-        {m && !showMerge ? <Btn small primary label={m.status === "stale" ? "Back to merge preview (stale)" : "Back to merge preview"} onPress={() => setStepPanel(false)} testID="back-to-merge" /> : null}
-        {!showMerge ? <Btn small primary={ready.length > 0} disabled={!ready.length || preview.busy} label={`Review merge (${ready.length})`} a11y={`Review merge, ${ready.length} branches ready`} onPress={() => preview.start()} testID="review-merge" /> : null}
-        {!ready.length && !showMerge ? <T size="sm" muted>No new findings to merge yet.</T> : null}
+        {showMerge ? <Btn small primary label="Back to merge history" onPress={() => setMergeId(undefined)} testID="back-from-merge" /> : null}
       </Row>
-      <ErrorText text={preview.err} />
       {handoff && (showMerge || node !== handoff.nodeId) ? <NextFlowCard f={f} nodeId={handoff.nodeId} plan={handoff.plan} onStartedFlow={onStartedFlow} testID="next-flow-handoff" buttonTestID="start-next-flow" /> : null}
       {f.plan.template?.startsWith("arena@") ? <ArenaPanel f={f} onGoInbox={onGoInbox} /> : f.plan.template?.startsWith("interrogate@") ? <InterrogatePanel f={f} /> : null}
       {/* Stack below 760 px too: beside the 400 px Inspector the graph column would shrink to nothing. */}
@@ -189,7 +180,7 @@ function FlowView({ f, node, setNode, navigation, onGoInbox, onStartedFlow, merg
         <View style={{ flex: stacked ? undefined : 1, minWidth: 0, width: stacked ? "100%" : undefined, minHeight: list || stacked ? undefined : 360 }}>
           {list ? <StepList f={f} selected={node} onSelect={select} needsOnly={needsOnly} /> : <FlowGraph f={f} selected={node} onSelect={select} needsOnly={needsOnly} />}
         </View>
-        <View style={{ width: stacked ? "100%" : 400, gap: 12 }} accessibilityLabel={showMerge ? "Merge preview" : "Inspector"}>{panel}</View>
+        <View style={{ width: stacked ? "100%" : 400, gap: 12 }} accessibilityLabel={showMerge ? "Delivery history" : "Inspector"}>{panel}</View>
       </View>
     </View>
   );

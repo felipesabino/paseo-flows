@@ -3,37 +3,23 @@ import { useState } from "react";
 import { View } from "react-native";
 import type { Action, Flow } from "../shared/domain";
 import { openBlockers } from "../shared/domain";
-import { mergeBasis } from "../shared/delivery";
 import { blinded, isCandidateGate, VALIDATION_WALKTHROUGH } from "../shared/templates";
 import { ONLY_THIS_CANDIDATE } from "./arena";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, Row, T, useAct, useUi } from "./ui";
 
 export const openActions = (flows: Record<string, Flow>) =>
   Object.values(flows).flatMap((f) => Object.values(f.actions).filter((a) => a.status === "open").map((a) => ({ f, a })));
-const mergeItems = (flows: Record<string, Flow>) => Object.values(flows).filter((f) => f.state !== "cancelled" && Object.keys(mergeBasis(f)).length);
-/** Open questions, gates and permissions plus flows with findings to merge: the tab and the header count the same items. */
-export const inboxCount = (flows: Record<string, Flow>) => openActions(flows).length + mergeItems(flows).length;
+/** Open questions, gates and permissions: delivery is now automatic and no longer appears in the inbox. */
+export const inboxCount = (flows: Record<string, Flow>) => openActions(flows).length;
 
-export function Inbox({ onOpenFlow, onReviewMerge }: { onOpenFlow: (flowId: string, nodeId?: string) => void; onReviewMerge: (flowId: string) => void }) {
+export function Inbox({ onOpenFlow }: { onOpenFlow: (flowId: string, nodeId?: string) => void }) {
   const { snap } = useUi();
   const items = openActions(snap.flows);
-  const merges = mergeItems(snap.flows);
   return (
     <View style={{ gap: 12 }}>
-      <T size="lg" bold>{`Inbox · ${items.length + merges.length} need${items.length + merges.length === 1 ? "s" : ""} you`}</T>
+      <T size="lg" bold>{`Inbox · ${items.length} need${items.length === 1 ? "s" : ""} you`}</T>
       {items.map(({ f, a }) => a.blocker ? <BlockerCard key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} /> : a.permission ? <Permission key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} /> : <Answer key={`${f.id}/${a.id}`} f={f} a={a} onOpenFlow={onOpenFlow} />)}
-      {merges.map((f) => {
-        const b = mergeBasis(f);
-        return (
-          <Card key={`merge-${f.id}`} testID={`inbox-merge-${f.id}`}>
-            <T size="sm" muted>{`${f.id} › Merge preview`}</T>
-            <T>{`Merge decision: new findings from ${Object.keys(b).join(", ")}.`}</T>
-            <T size="sm" muted>{`Goes to the origin chat ${f.origin.agentId} only after your review.`}</T>
-            <Btn label="Review merge" primary onPress={() => onReviewMerge(f.id)} />
-          </Card>
-        );
-      })}
-      {!items.length && !merges.length ? <T muted>Nothing needs you.</T> : null}
+      {!items.length ? <T muted>Nothing needs you.</T> : null}
     </View>
   );
 }

@@ -8,7 +8,8 @@ import type { Command } from "../shared/domain";
 import { TEMPLATES } from "../shared/templates";
 import { Clock, created, PROFILES } from "./engine/fixtures";
 import { Runner } from "./engine/runner";
-import { branchFor, PaseoAdapter } from "./paseo-adapter";
+import { PaseoAdapter } from "./paseo-adapter";
+import { branchFor } from "../shared/templates";
 import { Store } from "./store";
 
 const ORIGIN = { hostId: "h1", workspaceId: "w-origin", agentId: "origin-agent", cwd: "/tmp/repo" };

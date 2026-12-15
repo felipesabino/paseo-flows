@@ -1,4 +1,4 @@
-// Step 5 walkthrough: Arena and Interrogate on fakes, in the real Paseo web client, in DRY RUN (~/.paseo-flows/dry-run).
+// Step 5 walkthrough (+ step 6 checks S6-1, S6-2): Arena and Interrogate on fakes, in the real Paseo web client, in DRY RUN (~/.paseo-flows/dry-run).
 // No agent runs: seats report through the dry-run Simulate presets. Needs the test-only proxy and app server.
 // Run: node tests/wsproxy.cjs & python3 tests/spa.py & NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-arena-walkthrough.cjs; pkill -f wsproxy.cjs; pkill -f spa.py
 const { chromium } = require("playwright");
@@ -88,6 +88,22 @@ const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
       await shot("1440-arena-running");
     });
 
+    await must("S6-1. A blind candidate's permission card shows a neutral tool label, never the provider's tool name", async () => {
+      await step("A").click();
+      await id("simulate").getByText("Simulate: Permission request", { exact: true }).click();
+      await waitStatus("A", "Needs you");
+      await id("tab-inbox").click();
+      const card = p.locator(`[data-testid^="inbox-${arena}-A-p"]`).first();
+      await card.getByText("Waiting for permission: Shell command · wc -l notes.txt", { exact: true }).waitFor({ timeout: 10000 });
+      const text = await card.innerText();
+      ok(!/codex|claude|bash|gpt|haiku|builder|challenger/i.test(text), `the card names a provider: ${text}`);
+      await shot("1440-blind-permission");
+      await card.getByRole("button", { name: "Allow" }).click();
+      await card.waitFor({ state: "detached", timeout: 10000 });
+      await id("tab-flow").click();
+      await waitStatus("A", "Running");
+    });
+
     await must("S5-4. Candidates and the judge report; the comparison shows summaries and findings side by side; the pick needs you", async () => {
       await simulate("A", "Candidate: checks pass");
       await simulate("B", "Candidate: a check fails");
@@ -125,6 +141,18 @@ const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
       await id("arena-verify").getByText("Verification · separate seat · checks A").waitFor();
       await id("arena-verify").getByText("Reran the selected candidate's checks in a clean copy: all pass.").waitFor();
       await shot("1440-arena-verified");
+    });
+
+    await must("S6-2. A finished arena lists its seat branches; Delete seat branches asks first, then deletes them once", async () => {
+      await waitStatus("verify", "Done");
+      const box = id("seat-branches");
+      await box.getByText(`4 seat branches in the origin repo (flows/${arena}/…).`).waitFor({ timeout: 10000 });
+      await box.getByRole("button", { name: "Delete seat branches" }).click();
+      for (const b of ["A-1", "B-1", "judge-1", "verify-1"]) await box.getByText(`flows/${arena}/${b}`, { exact: true }).waitFor();
+      await shot("1440-delete-branches");
+      await box.getByRole("button", { name: "Yes, delete 4" }).click();
+      await id("seat-branches-status").getByText("Seat branches deleted (4 removed)").waitFor({ timeout: 15000 });
+      ok(!(await box.getByRole("button", { name: "Delete seat branches" }).count()), "Delete is still offered after the delete");
     });
 
     await must("S5-7. Interrogate: reviewers with different hypotheses, then a reproducer; the answer groups confirmed, unconfirmed and dismissed", async () => {

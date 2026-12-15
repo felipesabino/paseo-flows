@@ -24,6 +24,7 @@ export const UserActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("flow.cancelled"), key, flowId }),
   z.object({ type: z.literal("permission.answered"), key, flowId, actionId: z.string(), version: z.number().int(), behavior: z.enum(["allow", "deny"]), message: z.string().max(2000).optional() }),
   z.object({ type: z.literal("wait.check_now"), key, flowId, waitId: z.string() }),
+  z.object({ type: z.literal("branches.delete_requested"), key, flowId }),
   z.object({ type: z.literal("op.reconciled"), key, flowId, opKey: z.string(), happened: z.boolean(), agentId: z.string().optional(), receipt: z.string().optional() }),
 ]);
 export type UserAction = z.infer<typeof UserActionSchema>;

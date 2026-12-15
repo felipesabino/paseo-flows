@@ -17,6 +17,8 @@ export interface Adapter {
   permit(cmd: Extract<Command, { kind: "permit" }>): Promise<{ already: boolean }>;
   /** Archives the flow's seat copies; already archived ones count as done. */
   cleanup(cmd: Extract<Command, { kind: "cleanup" }>): Promise<void>;
+  /** Deletes the listed seat branches that still exist; a DefiniteFailure while a copy is open. Already deleted counts as done. */
+  deleteBranches(cmd: Extract<Command, { kind: "delete_branches" }>): Promise<{ deleted: string[] }>;
   inspect(cmd: Command): Promise<Inspection>;
 }
 
@@ -75,7 +77,7 @@ export class Runner {
     for (const row of this.store.outbox("dispatching")) {
       const cmd = row.cmd;
       // Read-only or idempotent, so it is run again. Script checks must therefore be read-only too (docs/progress.md).
-      if (cmd.kind === "check" || cmd.kind === "reconcile" || cmd.kind === "cleanup") { this.store.mark(cmd.opKey, "pending"); continue; }
+      if (cmd.kind === "check" || cmd.kind === "reconcile" || cmd.kind === "cleanup" || cmd.kind === "delete_branches") { this.store.mark(cmd.opKey, "pending"); continue; }
       const seen = await this.adapter.inspect(cmd).catch((x) => ({ inconclusive: String(x) }) as Inspection);
       this.settle(cmd, seen, "lost at restart");
     }
@@ -90,6 +92,7 @@ export class Runner {
       else if (cmd.kind === "deliver") this.result(cmd, { type: "merge.receipt", opKey: cmd.opKey, receipt: (await this.adapter.deliver(cmd)).receipt });
       else if (cmd.kind === "permit") this.permitted(cmd, (await this.adapter.permit(cmd)).already);
       else if (cmd.kind === "cleanup") { await this.adapter.cleanup(cmd); this.store.mark(cmd.opKey, "done"); }
+      else if (cmd.kind === "delete_branches") this.result(cmd, { type: "branches.deleted", opKey: cmd.opKey, deleted: (await this.adapter.deleteBranches(cmd)).deleted });
       else this.store.mark(cmd.opKey, "done"); // reconcile: shown to the user from the engine state
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

@@ -12,6 +12,10 @@
   "status": "passed"
  },
  {
+  "name": "S6-1. A blind candidate's permission card shows a neutral tool label, never the provider's tool name",
+  "status": "passed"
+ },
+ {
   "name": "S5-4. Candidates and the judge report; the comparison shows summaries and findings side by side; the pick needs you",
   "status": "passed"
  },
@@ -21,6 +25,10 @@
  },
  {
   "name": "S5-6. Verification result: the separate seat reports on the selected candidate",
+  "status": "passed"
+ },
+ {
+  "name": "S6-2. A finished arena lists its seat branches; Delete seat branches asks first, then deletes them once",
   "status": "passed"
  },
  {

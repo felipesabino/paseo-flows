@@ -2,6 +2,7 @@ import type { PaseoApi } from "@getpaseo/client";
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
 import { probeEnabled, startProbe } from "./server/probe";
 import { FlowsRuntime } from "./server/runtime";
+import { log } from "./server/log";
 import { REPORT_TOOL, ReportToolInput } from "./shared/report";
 import { ActRpc, DeleteDraftRpc, DevCheckRpc, ScriptsRpc, DevPermissionRpc, DevTurnRpc, LaunchRpc, RequestPlanRpc, SaveProfileRpc, SnapshotRpc, WatchSub } from "./shared/rpc";
 
@@ -49,12 +50,12 @@ export default function contribute(server: PluginServerContext) {
       if (typeof req.metadata["flow.id"] !== "string" || !req.capabilities.tools || req.capabilities.disabledTools.includes(REPORT_TOOL)) return undefined;
       return { ...req, tools: [...req.tools, reportTool] };
     } catch (e) {
-      console.error("[flows] agent.open.before failed", e);
+      log.error("agent.open.before failed", e);
       return undefined;
     }
   });
 
-  server.addHook("agent.permission.before", async ({ agent, request }, { paseo }) => (attach(paseo), rt.onPermission(agent, request)));
+  server.addHook("agent.permission.before", async ({ agent, request }, { paseo }) => { attach(paseo); rt.onPermission(agent, request); });
   server.addHook("agent.permission.after", async ({ agent, requestId, resolution }, { paseo }) => (attach(paseo), rt.onPermissionResolved(agent, requestId, resolution.behavior)));
 
   return () => { stopProbe?.(); rt.stop(); };

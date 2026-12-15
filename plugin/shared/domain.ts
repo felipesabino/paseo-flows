@@ -237,6 +237,8 @@ export type Flow = {
   budget: { launches: number; launchesUsed: number; pings: number; pingsUsed: number };
   profiles: Record<string, Profile>; // pinned "id@v" -> profile
   usage: Usage;
+  /** "Delete seat branches" on a finished flow (issue 31): the exact branches confirmed, and how the last request ended. */
+  branches?: { status: "deleting" | "deleted" | "refused"; list: string[]; n: number; opKey: string; deleted?: string[]; detail?: string };
 };
 
 export type EngineState = { now: number; flows: Record<string, Flow> };
@@ -267,6 +269,8 @@ export type EngineEvent =
   | E<"merge.confirmed", { mergeId: string }>
   | E<"merge.receipt", { opKey: string; receipt: string }>
   | E<"node.followup", { nodeId: string; text: string }>
+  | E<"branches.delete_requested", {}>
+  | E<"branches.deleted", { opKey: string; deleted: string[] }>
   // Permission keys: `perm:${agentId}:${requestId}` and `perm:${agentId}:${requestId}:resolved`, whoever saw it first.
   | E<"permission.requested", { agentId: string; requestId: string; tool: string; summary: string }>
   | E<"permission.answered", { actionId: string; version: number; behavior: "allow" | "deny"; message?: string }>
@@ -277,9 +281,13 @@ export type EventType = EngineEvent["type"];
 export type Command =
   /** `isolation`: the seat must run in its own copy named `key`, never the origin checkout (profile access isolatedWorktree or
    *  disposableTestCopy). `from`: the copy starts from that seat's copy (the verifier from the picked candidate). */
-  | { kind: "launch"; opKey: string; flowId: string; attemptId: string; profile: Profile; brief: string; metadata: Record<string, string>; isolation?: { access: string; key: string; from?: string } }
+  | { kind: "launch"; opKey: string; flowId: string; attemptId: string; profile: Profile; brief: string; metadata: Record<string, string>; isolation?: { access: string; key: string; from?: string };
+      /** Blind candidates this seat judges: the adapter appends each copy's squashed diff (no messages, authors or trailers). */
+      blindDiffs?: { label: string; key: string }[] }
   /** Archive the flow's seat copies. Idempotent; re-run after a crash. */
   | { kind: "cleanup"; opKey: string; flowId: string }
+  /** Delete these seat branches (all under flows/<flowId>/) in the origin repo; refused while a copy is still checked out. Idempotent. */
+  | { kind: "delete_branches"; opKey: string; flowId: string; branches: string[] }
   | { kind: "send"; opKey: string; flowId: string; attemptId: string; agentId: string; text: string }
   | { kind: "check"; opKey: string; flowId: string; waitId: string; jobHandle?: string; script?: ScriptRef; cwd?: string }
   | { kind: "deliver"; opKey: string; flowId: string; mergeId: string; agentId: string; text: string }

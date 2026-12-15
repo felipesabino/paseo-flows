@@ -149,6 +149,16 @@ export class FakeRemote implements Adapter {
 
   async cleanup(cmd: Extract<Command, { kind: "cleanup" }>) { this.cleanups.push(cmd.flowId); }
 
+  /** Seat branches that exist in the fake repo; a test adds them and may mark one checked out. */
+  branches = new Set<string>();
+  checkedOut = new Set<string>();
+  async deleteBranches(cmd: Extract<Command, { kind: "delete_branches" }>) {
+    const busy = cmd.branches.filter((b) => this.checkedOut.has(b));
+    if (busy.length) throw new DefiniteFailure(`Seat copies still open on ${busy.join(", ")}.`);
+    const deleted = cmd.branches.filter((b) => this.branches.delete(b));
+    return { deleted };
+  }
+
   async inspect(cmd: Command): Promise<Inspection> {
     if (this.inspectInconclusive) return { inconclusive: "remote did not answer" };
     if (cmd.kind === "permit") return this.pending.has(`${cmd.agentId}:${cmd.requestId}`) ? { found: false } : { found: true };

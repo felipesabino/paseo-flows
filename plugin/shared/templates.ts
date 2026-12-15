@@ -86,10 +86,23 @@ export const roleOf = (plan: Plan, n: PlanNode) => (n.role ? plan.roles?.find((r
 export const seatCaps = (p: Profile | undefined, host: Capability[]): Capability[] =>
   [...(PROVIDER_CAPS[p?.provider ?? ""] ?? []), ...(p && ISOLATED_ACCESS.includes(p.access) && host.includes("isolation") ? (["isolation"] as const) : [])];
 
+/** A seat copy's branch, from its isolation key (`flow/attempt`). Deterministic, so the verifier can branch off the winner's. */
+export const branchFor = (key: string) => `flows/${key.replace(/[^A-Za-z0-9/_-]/g, "-")}`;
+/** Every branch this flow's isolated seats created, oldest first: what "Delete seat branches" lists and deletes. */
+export const seatBranches = (f: Flow) => Object.values(f.attempts)
+  .filter((a) => a.via === "launch" && ISOLATED_ACCESS.includes(f.profiles[a.profile]?.access ?? ""))
+  .map((a) => branchFor(`${f.id}/${a.id}`));
+
 /** The selection gate whose candidates include `id`, if any. */
 export const selectionOf = (f: Flow, id: string) => Object.values(f.nodes).find((g) => g.spec.select?.includes(id));
 /** A candidate stays blind (no profile, provider or model shown, no follow-up or fork) until its selection gate is done. */
 export const blinded = (f: Flow, id: string) => { const g = selectionOf(f, id); return !!g && g.status !== "done"; };
+
+// shortcut: a fixed word list; add a provider or model family here when Flows supports it.
+const MODEL_WORDS = /\b(claude|codex|anthropic|openai|gpt-?[\w.-]*|haiku|sonnet|opus|fable|gemini)(?![a-z])/gi;
+/** Text a blind reader may see: no commit trailer or author line, no provider or model name. */
+export const hideModel = (s: string) =>
+  s.split("\n").filter((l) => !/^\s*([\w-]+-by|author|committer|date):/i.test(l)).join("\n").replace(MODEL_WORDS, "[hidden]");
 
 /**
  * Admission rules checked at launch, on top of the engine's checkPlan. Kept out of the reducer so flows stored before

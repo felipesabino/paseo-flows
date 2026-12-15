@@ -13,11 +13,12 @@ import type { Adapter } from "./engine/runner";
 import { Runner } from "./engine/runner";
 import type { Report } from "../shared/report";
 import { describePermission, lastTurnText, lastTurnUsage, PaseoAdapter, pendingPermissions, workspaceDir } from "./paseo-adapter";
-import { inspectScript, listScripts, type ScriptInfo } from "./scripts";
+import { inspectScript, listScripts, type ScriptInfo, stopScripts } from "./scripts";
 import { DEMO_PLANS, DryAdapter, type DryCheck, type DryOp, dryScript } from "./dry";
 import { DRY_OPS } from "../shared/rpc";
 import { Store } from "./store";
-import { admitPlan, hostCaps } from "../shared/templates";
+import { log } from "./log";
+import { admitPlan, blinded, hostCaps } from "../shared/templates";
 
 /** Default profiles from handoff contract 3. Saving one creates a new version. */
 const SEED: Omit<Profile, "v">[] = [
@@ -51,17 +52,24 @@ export class FlowsRuntime {
 
   /** Risk R1: the SDK exists only inside hooks and handlers. The first one to arrive starts the runner. */
   attach(paseo: PaseoApi) {
-    if (this.paseo) return;
+    if (this.paseo || this.stopped) return; // a hook that fires after stop must not start the timer again
     this.paseo = paseo;
     const adapter: Adapter = this.dry ? this.dryAdapter : new PaseoAdapter(paseo, (id) => this.store.state.flows[id]?.origin);
     this.runner = new Runner(this.store, adapter, minutes);
-    if (this.dry) console.log("[flows] dry run: no agent will be created or messaged");
-    void this.runner.recover().then(() => { this.changed(); return this.reconcilePermissions(); }, (e) => console.error("[flows] recover failed", e));
+    if (this.dry) log.info("dry run: no agent will be created or messaged");
+    void this.runner.recover().then(() => { this.changed(); return this.reconcilePermissions(); }, (e) => log.error("recover failed", e));
     this.timer = setInterval(() => { this.runner!.tick(); void this.drain(); void this.reconcilePermissions(); }, TICK_MS);
   }
 
+  private stopped = false;
+  /** Plugin unload: stop the timer, drop subscribers, kill running scripts, close the database. Owned resources only. */
   stop() {
+    if (this.stopped) return;
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.listeners.clear();
+    stopScripts();
     this.store.close();
   }
 
@@ -75,16 +83,18 @@ export class FlowsRuntime {
   }
 
   private changed() {
+    if (this.stopped) return; // a recover or drain that ends after stop must not read the closed database
     const s = this.snapshot();
     for (const fn of this.listeners) fn(s);
   }
 
   private async drain() {
-    if (!this.runner) return;
-    try { if (await this.runner.drain()) this.changed(); } catch (e) { console.error("[flows] drain failed", e); }
+    if (!this.runner || this.stopped) return;
+    try { if (await this.runner.drain()) this.changed(); } catch (e) { log.error("drain failed", e); }
   }
 
   private ingest(ev: Omit<EngineEvent, "at">) {
+    if (this.stopped) return { applied: false, rejected: "Flows is stopping.", commands: [] };
     const r = this.store.append({ ...ev, at: minutes() } as EngineEvent);
     if (r.applied) { this.changed(); void this.drain(); }
     return r;
@@ -162,7 +172,7 @@ export class FlowsRuntime {
     const draft = this.store.drafts().find((d) => d.status === "requested" && d.origin.agentId === agent.id);
     if (!draft || outcome.kind !== "completed") return;
     const p = parsePlan(await lastTurnText(paseo, agent.id));
-    if (!p.ok) { console.log(`[flows] origin ${agent.id} turn ended without a plan: ${p.error}`); return; } // wait for the next turn
+    if (!p.ok) { log.info(`origin ${agent.id} turn ended without a plan: ${p.error}`); return; } // wait for the next turn
     this.store.saveDraft({ ...draft, status: "proposed", plan: p.plan });
     this.changed();
   }
@@ -171,7 +181,10 @@ export class FlowsRuntime {
   onPermission(agent: { id: string; metadata?: Record<string, unknown> | null }, request: PluginHookEvents["agent.permission.before"]["request"]) {
     const flowId = agent.metadata?.["flow.id"];
     if (typeof flowId !== "string") return;
-    this.ingest({ type: "permission.requested", key: `perm:${agent.id}:${request.id}`, flowId, agentId: agent.id, requestId: request.id, ...describePermission(request) } as Omit<EngineEvent, "at">);
+    const f = this.store.state.flows[flowId];
+    const node = f && Object.values(f.attempts).find((a) => a.agentId === agent.id)?.nodeId;
+    const blind = !!node && blinded(f, node);
+    return this.ingest({ type: "permission.requested", key: `perm:${agent.id}:${request.id}`, flowId, agentId: agent.id, requestId: request.id, ...describePermission(request, blind) } as Omit<EngineEvent, "at">);
   }
 
   /** agent.permission.after: resolved anywhere. Closes the Flows action if Flows did not answer it. */
@@ -184,7 +197,7 @@ export class FlowsRuntime {
   private reconciling = false;
   /** Hooks can be missed (plugin reload, daemon restart). Compare open seats with the host's pending permissions. */
   private async reconcilePermissions() {
-    if (this.dry || !this.paseo || this.reconciling) return;
+    if (this.dry || !this.paseo || this.reconciling || this.stopped) return;
     this.reconciling = true;
     try {
       for (const f of Object.values(this.store.state.flows)) {
@@ -202,7 +215,7 @@ export class FlowsRuntime {
               if (!before.includes(`${a.id}:v${a.version}`) || pending.some((r) => r.id === a.permission!.requestId)) continue;
               this.ingest({ type: "permission.resolved", key: `perm:${agentId}:${a.permission!.requestId}:resolved:poll:v${a.version}`, flowId: f.id, agentId, requestId: a.permission!.requestId, behavior: "unknown", by: "elsewhere" } as Omit<EngineEvent, "at">);
             }
-          } catch (e) { console.error(`[flows] permission check for ${agentId} failed`, e); }
+          } catch (e) { log.error(`permission check for ${agentId} failed`, e); }
         }
       }
     } finally { this.reconciling = false; }
@@ -224,7 +237,7 @@ export class FlowsRuntime {
 
   private async onWorkerTurn(paseo: PaseoApi, flowId: string, agentId: string, turnId: string, outcome: { kind: string; error?: { message: string }; reason?: string }) {
     const key = `turn:${agentId}:${turnId}`; // one key per turn: classified once
-    const usage = await lastTurnUsage(paseo, agentId).catch((e) => { console.error("[flows] usage read failed", e); return undefined; });
+    const usage = await lastTurnUsage(paseo, agentId).catch((e) => { log.error("usage read failed", e); return undefined; });
     const tool = this.store.takeToolReport(agentId, turnId); // after the await: a reload in between keeps the report
     if (outcome.kind !== "completed") {
       return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: outcome.kind === "canceled" ? "canceled" : "failed", error: outcome.error?.message ?? outcome.reason, usage } as Omit<EngineEvent, "at">);
@@ -273,8 +286,9 @@ export class FlowsRuntime {
     const n = this.store.state.flows[flowId]?.nodes[nodeId];
     const a = n && this.store.state.flows[flowId].attempts[n.attempts[n.attempts.length - 1]];
     if (!a?.agentId) return { applied: false, rejected: `Step ${nodeId} has no session.` };
-    const requestId = `dry-${randomUUID().slice(0, 8)}`;
-    const r = this.ingest({ type: "permission.requested", key: `perm:${a.agentId}:${requestId}`, flowId, agentId: a.agentId, requestId, tool: "Bash", summary: "wc -l notes.txt" } as Omit<EngineEvent, "at">);
+    // Codex-shaped on purpose: the card must show a neutral label, never "CodexBash".
+    const request = { id: `dry-${randomUUID().slice(0, 8)}`, provider: "codex", name: "CodexBash", kind: "tool", detail: { type: "shell", command: "wc -l notes.txt" } } as PluginHookEvents["agent.permission.before"]["request"];
+    const r = this.onPermission({ id: a.agentId, metadata: { "flow.id": flowId } }, request)!;
     return { applied: r.applied, rejected: r.rejected };
   }
 

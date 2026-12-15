@@ -126,7 +126,7 @@ const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
       const before = await id("models").innerText();
       await simulate("B3", "Permission request");
       await waitStatus("B3", "Needs you");
-      await p.getByText(/^Waiting for permission: Bash · wc -l notes.txt$/).first().waitFor();
+      await p.getByText(/^Waiting for permission: Shell command · wc -l notes.txt$/).first().waitFor();
       ok(await id("models").innerText() === before, `B3 lost its model slot while waiting (${before} -> ${await id("models").innerText()})`);
       await id("tab-inbox").click();
       const card = id(`inbox-${flowId}-B3-p1`);
@@ -138,7 +138,7 @@ const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
       await id("tab-flow").click();
       await waitStatus("B3", "Running");
       await step("B3").click();
-      await p.getByText("Permission Bash · wc -l notes.txt · Allowed in Flows").waitFor();
+      await p.getByText("Permission Shell command · wc -l notes.txt · Allowed in Flows").waitFor();
     });
 
     await must("6. Simulate B2 question; it shows in the inbox with options", async () => {

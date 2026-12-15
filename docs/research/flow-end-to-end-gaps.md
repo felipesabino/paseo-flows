@@ -14,12 +14,14 @@ Source reports (all already on this branch):
 
 ## 1. Answer
 
-Post-flow work comes from three causes. Counts are from A1 (22 instances, 13 pattern types, 8 origins).
+Post-flow work comes from three causes. Counts start from A1 (22 instances, 13 pattern types, 8 origins) and are corrected by Challenge C1 to **20 instances, 11 pattern types, 7 origins**.
 
 - **Improvement (outside the delivery model): 13 instances, 5 patterns.** Merge, deploy, cleanup, open decisions, end-of-flow regression approval.
-- **Spec gap (the spec leaves a check undefined): 6 instances, 5 patterns.** Seat `done` is free text and `predicateMet` is self-reported.
-- **Implementation gap (the spec or engine promises it, the code fails): 2 instances, 2 patterns.** Resume/delivery and delivery routing. Root cause of both not traced.
+- **Spec gap (the spec leaves a check undefined): 5 instances, 4 patterns.** Seat `done` is free text and `predicateMet` is self-reported.
+- **Implementation gap (the spec or engine promises it, the code fails): 1 instance, 1 pattern.** Resume. Root cause not traced; a missed notice is not proven.
 - **Not reproducible in the current engine: 1 instance, 1 pattern.** The origin stall (P-STALL). The engine settles joins on its own, and no origin hold text exists in the plugin code.
+
+Excluded from post-flow totals by Challenge C1: P-MANUAL-GUIDANCE (in-flow rework) and P-DELIVERY-CONFUSION (pre-start routing). See §3.
 
 Most post-flow work is a missing check or a missing final step. Very little comes from engine bugs.
 
@@ -41,16 +43,17 @@ Denominator: 8 origins. P-MERGE, P-DEPLOY and P-CLEANUP apply to the 5 plugin-fl
 
 | Origin id | Kind | Flow / goal | What happened after completion |
 |---|---|---|---|
-| 3e5efe13 | plugin | flows/flow-6f5528da | Push and PR needed approval; reload needed; resume needed |
+| 3e5efe13 | plugin | flows/flow-6f5528da | Push and PR needed approval; reload needed; resume (cause not proven) |
 | 1a1e94ea | plugin | flows/flow-abd70b8b (TimesFM) | Wrong file checked; uncommitted output; open decisions |
-| bccb23af | plugin | flows/flow-8d223a3a (feature matrix) | Stale files; manual correction; post-V1 edit |
+| bccb23af | plugin | flows/flow-8d223a3a (feature matrix) | Stale files; post-V1 edit (manual guidance excluded, see below) |
 | f2c018b7 | plugin | flows/seat-permissions | Reinstall needed; cleanup; stale files |
 | 93abd44e | plugin | flows/continuity | Push and PR; reload; cleanup |
 | 6726beca | scratch | flows-step5-scratch (ee2a647c, 72513e6d) | Regression fix unapproved at close |
 | 05654ff2 | scratch | flows-step4-scratch | Origin refused to start join |
-| c5cdcf11 | scratch | flows-live-scratch | Update from another plan arrived; origin halted |
 
 No origin transcript: flow-99ce328e (branch stub only). Excluded.
+c5cdcf11 (flows-live-scratch) is excluded: its wrong-plan update came before any completed run (pre-start routing, C1).
+
 
 ### Pattern counts
 
@@ -63,14 +66,14 @@ No origin transcript: flow-99ce328e (branch stub only). Excluded.
 | P-WRONG-TARGET | 1 (1a1e94ea) | Spec gap | 4 |
 | P-UNCOMMITTED | 1 (1a1e94ea) | Spec gap | 4 |
 | P-POST-V1-EDIT | 1 (bccb23af) | Spec gap | 4 |
-| P-MANUAL-GUIDANCE | 1 (bccb23af) | Spec gap | 4 |
 | P-OPEN-DECISIONS | 1 (1a1e94ea) | Improvement | 4 |
 | P-PENDING-REGRESSION | 1 (6726beca) | Improvement | 4 |
-| P-RESUME | 1 (3e5efe13) | Implementation gap | 4 |
+| P-RESUME | 1 (3e5efe13) | Implementation gap (cause not traced) | 4 |
 | P-STALL | 1 (05654ff2) | Not reproducible in current engine | 4 |
-| P-DELIVERY-CONFUSION | 1 (c5cdcf11) | Implementation gap | 4 |
 
-Totals: 22 instances. Improvement 13, spec gap 6, implementation gap 2, not reproducible 1.
+Totals: 20 instances, 11 patterns, 7 origins. Improvement 13, spec gap 5, implementation gap 1, not reproducible 1.
+
+Excluded by Challenge C1 (not proven post-flow): P-MANUAL-GUIDANCE (bccb23af, row 43, found while V1 was still running; in-flow rework) and P-DELIVERY-CONFUSION (c5cdcf11, pre-start routing). The 22 → 20 correction keeps both out of post-flow totals. A1's full timeline may restore P-MANUAL-GUIDANCE if its completion point is shown later (§10).
 
 Quotes for each pattern: A1, section "Quoted Examples per Pattern" (`docs/research/flow-post-run-work.md`).
 
@@ -105,15 +108,15 @@ The engine checks a seat's turn with `ev.outcome === "completed" && ev.artifact 
 
 **P-POST-V1-EDIT (1).** A required section was removed by V1. No criterion checks that it stays (`domain.ts:20`, free-text `done`).
 
-**P-MANUAL-GUIDANCE (1).** The seat's `done` (`domain.ts:20`) was the only check. A tighter `done` would have caught row 43 (A1, 8d223a3a).
+**Excluded: P-MANUAL-GUIDANCE (1, bccb23af).** Not proven post-flow (C1). The seat's `done` (`domain.ts:20`) was the only check, and a tighter `done` would have caught row 43 (A1, 8d223a3a). It is in-flow rework and is kept as rework evidence in §7.
 
 ### Implementation gaps
 
-**P-RESUME (1).** The merge notification did not arrive, per the user's report. `reduce.ts:137` and `:311` mark a merge `delivered` from inspection. Retry is capped at `MAX_TRIES = 3` (`plugin/server/engine/runner.ts:29`). **Root cause not traced.** A1 does not say whether the notice was lost or the user acted in the UI.
+**P-RESUME (1).** The user suspected a missed merge notice. The timeline does not prove one: a flow update arrived before the user said "resume work" (C1). `reduce.ts:137` and `:311` mark a merge `delivered` from inspection. Retry is capped at `MAX_TRIES = 3` (`plugin/server/engine/runner.ts:29`). **Root cause not traced.** Lost delivery and user re-engagement are not separated yet.
 
 **P-STALL (1). Not reproducible in the current engine.** `schedule.ts:33` settles a join to `done` in the topological pass, with no user gate. That line was added in `f6f6f63` (2026-12-14 22:22 +0100), the same day as the stall (05654ff2). Commit time alone does not order the two. A grep of `plugin/shared`, `plugin/server` and `plugin/client` finds no origin-facing text that tells the origin to hold a join. The hold came from something outside the repo, or from an older build. **Root cause not traced.** Reclassified from implementation gap, since the engine as it stands does not do this.
 
-**P-DELIVERY-CONFUSION (1).** A "Flow update · plan r2" arrived that the origin had not run. Routing uses `f.origin.agentId` (`reduce.ts:288`). **Root cause not traced.**
+**Excluded: P-DELIVERY-CONFUSION (1, c5cdcf11).** Not post-flow (C1). A "Flow update · plan r2" arrived before the origin started its plan. Routing uses `f.origin.agentId` (`reduce.ts:288`). **Root cause not traced.** Track it as a pre-start routing issue, not in §7's benefits.
 
 ---
 
@@ -163,14 +166,14 @@ Metric: post-flow instances the change removes, counted within the change's own 
 | Rank | Change | Instances removed (origins) | Files | Reuses (A3) | Effort |
 |---|---|---|---|---|---|
 | 1 | **PR and merge node.** Gate (approve merge), then adapter `open-pr`, then post-merge adapter (branch cleanup; reload only if D4 changes). | 8 (5): MERGE 5 + CLEANUP 3 | `plugin/shared/templates.ts` (new `ship` template); `.paseo/flows/scripts/open-pr` (`SCRIPTS_DIR`, `domain.ts:7`); `domain.ts:9-10,26` (`ScriptRefSchema`, adapter); tests in `plugin/server/engine/` | opening-a-pr; shipping | 7 h (3 h script, 2 h template, 2 h tests) |
-| 2 | **Done-qualification.** Planner must name a deliverable and a check per seat. Artifact must be committed. Clean tree required before done. | 6 (3): WRONG-TARGET, UNCOMMITTED, STALE-FILES ×2, POST-V1-EDIT, MANUAL-GUIDANCE | `plugin/shared/domain.ts:20,49` (add optional `check`); `plugin/server/engine/plan.ts:7` (warn on missing check); `plugin/server/engine/reduce.ts:149` (artifact committed); `plugin/shared/templates.ts` (planner text) | hillclimb stop predicate; verify-ship | 9 h (3 h planner text, 6 h engine + tests) |
-| 3 | **Delivery reliability.** Trace first, then fix. | 3 (3): RESUME, DELIVERY-CONFUSION | `reduce.ts:137,311`; `runner.ts:29,113`; `plugin/shared/delivery.ts` | none | 3 h trace. Fix not estimated until traced. |
-| 4 | **Rework fix-and-recheck, re-specced (see below).** Auto-added pair of seats after a verifier's negative finding or a gate REJECT. | 3 (2): MANUAL-GUIDANCE, POST-V1-EDIT, PENDING-REGRESSION. Overlaps change 2 on MANUAL-GUIDANCE and POST-V1-EDIT | `plugin/shared/domain.ts:155-166` (`Finding`, add a reject signal for verifier seats); `reduce.ts:57-75` (seat addition, already exists); `reduce.ts` (new `node.retry` case for gates); `templates.ts` (`fix-and-recheck` pair) | interrogate reproducer; hillclimb keep-or-revert | 9 h (2 h reject signal, 4 h pair action and button, 3 h gate retry). Depends on change 2's `check` field |
+| 2 | **Done-qualification.** Planner must name a deliverable and a check per seat. Artifact must be committed. Clean tree required before done. Conditional on the check text being specific (C1). | 5 (3): WRONG-TARGET, UNCOMMITTED, STALE-FILES ×2, POST-V1-EDIT | `plugin/shared/domain.ts:20,49` (add optional `check`); `plugin/server/engine/plan.ts:7` (warn on missing check); `plugin/server/engine/reduce.ts:149` (artifact committed); `plugin/shared/templates.ts` (planner text) | hillclimb stop predicate; verify-ship | 9 h (3 h planner text, 6 h engine + tests) |
+| 3 | **Delivery reliability.** Trace first, then fix. | 1 (1): RESUME only. Cause not traced; no benefit claimed until traced (C1) | `reduce.ts:137,311`; `runner.ts:29,113`; `plugin/shared/delivery.ts` | none | 3 h trace. Fix not estimated until traced. |
+| 4 | **Rework fix-and-recheck, re-specced (see below).** Auto-added pair of seats after a verifier's negative finding or a gate REJECT. | 2 (2): POST-V1-EDIT, PENDING-REGRESSION. POST-V1-EDIT overlaps change 2. Scope is conditional (C1) | `plugin/shared/domain.ts:155-166` (`Finding`, add a reject signal for verifier seats); `reduce.ts:57-75` (seat addition, already exists); `reduce.ts` (new `node.retry` case for gates); `templates.ts` (`fix-and-recheck` pair) | interrogate reproducer; hillclimb keep-or-revert | 9 h (2 h reject signal, 4 h pair action and button, 3 h gate retry). Depends on change 2's `check` field |
 | 5 | **Decision and validation gate.** End-of-flow gate with `select` options. Native walkthrough as gate task text. No new node kind. | 2 (2): OPEN-DECISIONS, PENDING-REGRESSION. PENDING-REGRESSION overlaps change 4 | `plugin/shared/templates.ts`; gate task text via `schedule.ts:35` | arena pick gate; verify-ship | 3 h (2 h template, 1 h walkthrough text) |
 
-Total firm estimate for changes 1, 2, 4 and 5: 28 h. Change 3 adds 3 h investigation before a fix estimate.
+Total firm estimate for changes 1, 2, 4 and 5: 28 h. Change 3 adds 3 h investigation before a fix estimate. Row counts overlap, so they do not partition the 20 post-flow instances. P-STALL (1) has no row.
 
-**Rework trigger (re-specced).** A1's three rework-relevant instances all had a reviewer seat finish `done` with findings: V1 had row 43 wrong, V1 dropped a section, and repro found the sumFirst NaN. None had a rejected gate or a failed seat. So a `node.retry` on failed gates alone would have fired in zero of the three sessions. The trigger is:
+**Rework trigger (re-specced).** Three rework-relevant examples in A1 all had a reviewer seat finish `done` with findings: V1 had row 43 wrong (in-flow, not counted post-flow), V1 dropped a section, and repro found the sumFirst NaN. None had a rejected gate or a failed seat. So a `node.retry` on failed gates alone would have fired in zero of the three. The trigger is:
 
 1. A verifier's negative verdict: `predicateMet: false`, or a finding that rejects the work. Today `Finding.verdict` (`domain.ts:163-164`) exists only on reproducer seats. A generic verifier has no machine-readable reject, so change 4 depends on change 2's `check` field.
 2. Or a gate REJECT (existing path, `reduce.ts:199`).
@@ -189,7 +192,7 @@ Each has a recommendation. Accept all with "all recs".
 | D2 | Rework: automatic fix-and-recheck, or a button the user presses? | **Button, offered after a verifier's negative finding or a gate REJECT. Cap 2 rounds.** | Matches `max_loops: 2` in the Playbooks example (N5). Keeps the human in the loop. Automatic rework is a later change. |
 | D3 | Done as text, or structured `{deliverable, check}`? | **Add an optional `check` field. Keep the text for display.** Do not lint text. | Structure gives the engine something to test. Text lint is brittle. |
 | D4 | Branch cleanup and plugin reload: inside the flow, or outside? | **Branch cleanup inside the PR adapter. Reload stays manual, with a checklist line.** | Reload depends on the host (3 of 5 origins). Cleanup is scriptable. |
-| D5 | Fix delivery now, or trace first? | **Trace first (3 h).** | Root cause is not traced for either of the 2 implementation-gap patterns (§4). |
+| D5 | Fix delivery now, or trace first? | **Trace first (3 h).** | Root cause is not traced for P-RESUME (§4). P-DELIVERY-CONFUSION is out of scope (C1). |
 | D6 | Validation as a new node kind, or a gate? | **Gate with task text.** No new kind. | A new kind is more work than the gate covers. |
 
 ---
@@ -216,7 +219,9 @@ Each correction was checked against the code or the git commit.
 
 ## 10. Not verified
 
-- Root causes for P-RESUME, P-DELIVERY-CONFUSION and P-STALL are not traced (§4). P-STALL is not reproducible in the current engine, and its origin-side hold text is not in this repo.
+- Root causes for P-RESUME and P-STALL are not traced (§4). P-STALL is not reproducible in the current engine, and its origin-side hold text is not in this repo.
+- P-MANUAL-GUIDANCE post-flow status is open. A1's full timeline must show its completion point; until then it is excluded (§3).
+- This C1 branch (`flows/flow-6a329eaf/C1-1`) does not contain A1, A2 or A3 files. The citations to them resolve on `flows/flow-new-model` (952da48). The engine line checks in the Challenge used `952da48`.
 - The origin chat's instructions may live outside `plugin/`. This check covered `plugin/shared`, `plugin/server` and `plugin/client` only.
 - P-DEPLOY and P-CLEANUP counts come from A1's transcripts only. No code path was run.
 - Effort estimates are judgement, not measured.
@@ -244,7 +249,7 @@ Challenge run on the C1 branch against Paseo origin activity transcripts and the
 | 1a1e94ea / abd70b8b: four open decisions were surfaced after completion; count is 1 origin and 4 decisions | **Confirmed** | `mcp__paseo__get_agent_activity(1a1e94ea)` records the V1 r1 report and all five seats reported, then the origin renders D1–D4 and describes them as unverified/unresolved. The event is one P-OPEN-DECISIONS instance; the four choices are not four pattern instances. Separately, the later timeline shows the V1 artifact check was not done against L1's committed output, supporting the wrong-target and uncommitted examples. |
 | c5cdcf11 / flows-live-scratch: wrong-plan update was post-flow work; count is 1 post-flow instance | **Refuted** | `mcp__paseo__get_agent_activity(c5cdcf11)` has 10 entries: the origin proposed a plan but did not start it, then received “Flow update · plan r2” for work it had no record of. There is no completion report preceding the update. The delivery-confusion event happened, but it is pre-flow/plan-proposal confusion, not post-flow work. Remove this one from the post-flow denominator and from implementation-gap post-flow counts. |
 
-**Corrected totals:** 21 post-flow instances across 12 patterns and 7 origins: 13 improvements, 6 spec gaps, 1 implementation gap and 1 not reproducible in the current engine. Remove P-DELIVERY-CONFUSION (1) from the post-flow pattern table and classification totals; retain it as an out-of-scope pre-start routing incident in this Challenge. P-RESUME remains the sole counted implementation-gap instance. These are counts of origin-level patterns, not individual messages or actions.
+**Corrected totals (applied in §1 and §3):** 20 post-flow instances across 11 patterns and 7 origins: 13 improvements, 5 spec gaps, 1 implementation gap and 1 not reproducible in the current engine. P-DELIVERY-CONFUSION is removed (pre-start). P-MANUAL-GUIDANCE is removed (in-flow, not proven post-flow). P-RESUME remains the sole counted implementation-gap instance. These are counts of origin-level patterns, not individual messages or actions.
 
 ### Engine citation spot-check
 
@@ -275,8 +280,8 @@ These checks confirm the sampled citations' meaning. They do not validate every 
 | Check | Verdict | Correction |
 |---|---|---|
 | P-DELIVERY-CONFUSION is a post-flow implementation gap | **Refuted** | It is a real routing/session-boundary problem, but the sampled origin never started its plan. Track it in a separate pre-start routing category if the report's scope expands; do not include it in post-flow totals or ranked post-flow benefits. |
-| “Post-flow” is being used consistently for post-seat and post-flow events | **Refuted** | The report's unit is origin flow completion, but some cited manual guidance follows a seat completion while another planned verification/review may still be pending. Label those as post-seat/in-flow rework unless the origin timeline establishes the final completion point first. For P-MANUAL-GUIDANCE, evidence that V1 was still running means the example is not proven post-flow. This can reduce the post-flow count further; source A1's complete timeline should be reconciled before calling 21 final. |
+| “Post-flow” is being used consistently for post-seat and post-flow events | **Refuted** | The report's unit is origin flow completion, but some cited manual guidance follows a seat completion while another planned verification/review may still be pending. Label those as post-seat/in-flow rework unless the origin timeline establishes the final completion point first. For P-MANUAL-GUIDANCE, evidence that V1 was still running means the example is not proven post-flow. This can reduce the post-flow count further; source A1's complete timeline should be reconciled before calling 20 final. |
 | P-RESUME proves notification loss | **Refuted** | In 3e5efe13, activity shows a flow update was received, then the user later said “resume work.” The user's suspicion that a merge notification might not have arrived is not proof of a missed Flows delivery. Keep root cause explicitly unknown and separate user re-engagement from delivery failure. |
 | Counts use distinct origins, not event/action counts | **Confirmed** | For sampled cases, four decisions are one origin-pattern instance, and the multiple PR actions in 3e5efe13 are one P-MERGE instance. The report's “instances (origins)” convention is appropriate if applied consistently. |
 
-**Challenge disposition:** the five engine references checked are confirmed. Two of three randomly sampled origin examples are confirmed as post-flow in their stated count units; the third is refuted as post-flow. The aggregate needs the one-instance correction above, and may need a second correction for P-MANUAL-GUIDANCE after reviewing the complete A1 timeline against the defined completion boundary. Ranked proposals 2, 4 and 5 are conditional: their benefit depends on explicit criteria, a machine-readable reject signal and distinguishing user approval from verifier rework.
+**Challenge disposition:** the five engine references checked are confirmed. Two of three sampled origin examples are confirmed as post-flow in their stated count units; the third is refuted as post-flow. Both aggregate corrections (P-DELIVERY-CONFUSION and P-MANUAL-GUIDANCE) are applied in §1 and §3. The P-MANUAL-GUIDANCE exclusion stays open until the complete A1 timeline check (§10). Ranked proposals 2, 4 and 5 are conditional: their benefit depends on explicit criteria, a machine-readable reject signal and distinguishing user approval from verifier rework.

@@ -170,8 +170,9 @@ describe("launch budget cannot be bypassed through a template", () => {
 });
 
 describe("capability checks at plan check", () => {
-  it("live: an isolated seat is refused, since the host cannot create copies yet", () => {
-    expect(admitPlan(arena(), PROFILES, hostCaps(false)).errors.join(" ")).toMatch(/needs an isolated copy, which this host cannot create yet/);
+  it("live: an isolated seat is refused without a git checkout to copy, and admitted with one", () => {
+    expect(admitPlan(arena(), PROFILES, hostCaps(false)).errors.join(" ")).toMatch(/needs an isolated copy, which needs an origin with a git checkout/);
+    expect(admitPlan(arena(), PROFILES, hostCaps(false, true)).errors).toEqual([]);
   });
 
   it("a role that needs isolation refuses a profile without it", () => {
@@ -215,5 +216,88 @@ describe("interrogate: reproduce in disposable copies, fixes separate", () => {
     await w.runner.drain();
     expect(w.flow().state).toBe("done");
     expect(Object.keys(w.flow().nodes)).toEqual(["R1", "R2", "repro"]); // no fix step was added
+  });
+});
+
+describe("Felipe's 2026-12-15 decisions", () => {
+  it("a blind candidate's question is answered to that candidate only", async () => {
+    const w = await start(arena());
+    w.ev({ type: "turn.asked", key: `turn:${w.agentOf("A")}:q1`, agentId: w.agentOf("A"), turnId: "q1", question: "Empty input: [] or error?", options: ["[]", "error"], multi: false });
+    const q = Object.values(w.flow().actions).find((a) => a.nodeId === "A" && a.status === "open")!;
+    expect(blinded(w.flow(), "A")).toBe(true);
+    w.ev({ type: "action.answered", key: "qa", actionId: q.id, version: q.version, choice: "[]", text: "" });
+    await w.runner.drain();
+    expect(w.remote.sends.map((s) => s.agentId)).toEqual([w.agentOf("A")]);
+    expect(w.remote.sends[0].text).toBe("[]");
+  });
+
+  it("after the pick the merge preview holds only the winner's findings (plus judge and verifier)", async () => {
+    const w = await judged();
+    const a = pickAction(w);
+    w.ev({ type: "action.answered", key: "pickA", actionId: a.id, version: a.version, choice: "A", text: "" });
+    await w.runner.drain();
+    report(w, "verify", [{ id: "F-V-1", claim: "A rerun passes", sources: [] }]);
+    await w.runner.drain();
+    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: {} });
+    expect(Object.keys(w.flow().merges.m1.basis).sort()).toEqual(["A", "judge", "verify"]);
+    expect(w.flow().nodes.B.findings).toHaveLength(1); // the loser stays visible in the flow
+  });
+
+  it("no winner: no candidate's findings reach the merge", async () => {
+    const w = await judged();
+    const a = pickAction(w);
+    w.ev({ type: "action.answered", key: "rej", actionId: a.id, version: a.version, choice: "Reject", text: "" });
+    await w.runner.drain();
+    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: {} });
+    expect(Object.keys(w.flow().merges.m1.basis)).toEqual(["judge"]);
+  });
+});
+
+describe("per-seat worktrees: base and cleanup", () => {
+  const cleanups = (w: W) => w.store.outbox("pending", "done", "dispatching").filter((r) => r.cmd.kind === "cleanup");
+  async function verified() {
+    const w = await judged();
+    const a = pickAction(w);
+    w.ev({ type: "action.answered", key: "pickB", actionId: a.id, version: a.version, choice: "B", text: "" });
+    await w.runner.drain();
+    return w;
+  }
+
+  it("the verifier's copy starts from the picked candidate's copy", async () => {
+    const w = await verified();
+    expect(launchOf(w, "verify").isolation!.from).toBe(launchOf(w, "B").isolation!.key);
+    expect(launchOf(w, "A").isolation!.from).toBeUndefined();
+  });
+
+  it("a flow that ends done archives its seat copies once", async () => {
+    const w = await verified();
+    expect(cleanups(w)).toHaveLength(0);
+    report(w, "verify");
+    await w.runner.drain();
+    expect(w.flow().state).toBe("done");
+    expect(cleanups(w)).toHaveLength(1);
+    expect(w.remote.cleanups).toEqual(["f1"]);
+    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: {} }); // later events emit no second cleanup
+    expect(cleanups(w)).toHaveLength(1);
+  });
+
+  it("a cancelled flow archives its seat copies; a failed one keeps them for inspection", async () => {
+    const c = await start(arena());
+    c.ev({ type: "flow.cancelled", key: "x" });
+    await c.runner.drain();
+    expect(c.remote.cleanups).toEqual(["f1"]);
+    const r = await judged();
+    const a = pickAction(r);
+    r.ev({ type: "action.answered", key: "rej", actionId: a.id, version: a.version, choice: "Reject", text: "" });
+    await r.runner.drain();
+    expect(r.node("verify").reason).toMatch(/required step before verify failed/); // the flow waits on you: copies kept
+    expect(cleanups(r)).toHaveLength(0);
+  });
+
+  it("a flow without isolated seats never asks for a cleanup", async () => {
+    const w = await start();
+    w.ev({ type: "flow.cancelled", key: "x" });
+    await w.runner.drain();
+    expect(cleanups(w)).toHaveLength(0);
   });
 });

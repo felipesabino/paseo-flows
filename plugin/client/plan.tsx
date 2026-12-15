@@ -58,7 +58,7 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
   const seats = plan.nodes.filter((n) => n.kind === "seat");
   const active = seats.filter((n) => !removed.has(n.id));
   const out = finalPlan(plan, removed);
-  const check = admitPlan(out, snap.profiles, hostCaps(snap.dry));
+  const check = admitPlan(out, snap.profiles, hostCaps(snap.dry, !!draft.origin.cwd)); // the server also checks it is a git checkout
   const scripts = useScripts(draft.id, plan);
   const waits = plan.nodes.filter((n) => n.kind === "adapter");
   const addWait = (name: string) => {

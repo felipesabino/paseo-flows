@@ -57,7 +57,13 @@ export class DryAdapter implements Adapter {
     return s;
   }
 
-  async launch(cmd: { opKey: string }) { return { agentId: `dry-${createHash("sha256").update(cmd.opKey).digest("hex").slice(0, 8)}` }; }
+  /** Simulated seat copies: isolation key -> flow id. Cleanup drops a flow's copies. */
+  copies = new Map<string, string>();
+  async launch(cmd: Extract<Command, { kind: "launch" }>) {
+    if (cmd.isolation) this.copies.set(cmd.isolation.key, cmd.flowId);
+    return { agentId: `dry-${createHash("sha256").update(cmd.opKey).digest("hex").slice(0, 8)}` };
+  }
+  async cleanup(cmd: Extract<Command, { kind: "cleanup" }>) { for (const [k, f] of this.copies) if (f === cmd.flowId) this.copies.delete(k); }
   async send() {}
   async check(cmd: Extract<Command, { kind: "check" }>) {
     if (!cmd.script) return { ok: true, remote: "running" as const };

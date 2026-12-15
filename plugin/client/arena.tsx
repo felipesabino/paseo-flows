@@ -14,11 +14,16 @@ function Findings({ list }: { list?: Finding[] }) {
   ))}</>;
 }
 
+/** Felipe, 2026-12-15: a blind candidate may ask; the answer goes to its session only. */
+export const ONLY_THIS_CANDIDATE = "Only this candidate gets this answer.";
+
 function Column({ f, n, title, testID }: { f: Flow; n: Node; title: string; testID: string }) {
   const { compact } = useUi();
+  const asks = blinded(f, n.spec.id) && Object.values(f.actions).some((a) => a.nodeId === n.spec.id && a.status === "open" && !a.permission);
   return (
     <Card testID={testID} style={{ flex: compact ? undefined : 1, minWidth: 200 }}>
       <Row style={{ justifyContent: "space-between" }}><T bold>{title}</T><StatusLabel status={n.status} /></Row>
+      {asks ? <T size="sm">{`Asks you a question in the Inbox. ${ONLY_THIS_CANDIDATE}`}</T> : null}
       {n.summary ? <T>{n.summary}</T> : <T size="sm" muted>{n.reason ?? "No report yet."}</T>}
       <Findings list={n.findings} />
     </Card>

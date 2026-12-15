@@ -6,10 +6,10 @@ The source spec is `Paseo-Flows-Handoff.md`. Felipe uploaded it. A copy is in `~
 
 | Field | Value |
 |---|---|
-| Current milestone | Step 5 on fakes: Arena and Interrogate as templates over seats, joins and gates; capability checks; comparison, selection and interrogate views. Built and tested on fakes. Stopped before any live session. Waiting for review. |
+| Current milestone | Step 5 done: per-seat worktrees, the 2026-12-15 decisions, and a live Arena + Interrogate run in a scratch repo (8 of 8 sessions). Waiting for review. No commit. |
 | Draft under review | None |
 | Last accepted revision | C r1 · `prototypes/accepted/C-operations.r1.html` · sha256 `32f088db74d3…` (B r2 · `prototypes/accepted/B-research.r2.html` · `ce096bcabd2e…`; A r1 · `prototypes/accepted/A-navigation.r1.html` · `6c537fad5428…`) |
-| Next unblocked step | Felipe approves the step 5 live test (see "Step 5 live test: what it needs"). A staging run needs the Tesselo contracts in `docs/tesselo-contracts.md`. |
+| Next unblocked step | Felipe reviews step 5 and the new issues 29–31. A staging run needs the Tesselo contracts in `docs/tesselo-contracts.md`. |
 | Blocked on | Nothing. |
 
 ## Drafts and accepted snapshots
@@ -41,7 +41,7 @@ NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-client-walkthrough.cjs; pki
 # step 3 live test (real agents, ≤6 sessions, needs Felipe's approval): tests/plugin-b-live.cjs, run in stages
 # step 3 live permission check (ONE Haiku session; dry run off; a proposed draft with a scratch workspace origin and agentId ""):
 #   DRAFT_ID=draft-xxxx NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-perm-live.cjs
-# engine and plugin tests (152): cd plugin && npx vitest run
+# engine and plugin tests (166): cd plugin && npx vitest run
 # step 4 walkthrough on fakes (24 checks, results prototypes/screenshots/step4-results.json): same servers and dry run, then
 #   NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-b-walkthrough.cjs
 # step 4b C walkthrough on fakes (9 checks, results prototypes/screenshots/step4c-results.json): same servers and dry run, then
@@ -51,6 +51,8 @@ NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-client-walkthrough.cjs; pki
 # recovery runbook (commands tested on DB copies): docs/runbook.md
 # step 4 live (approved sessions only; scratch repo with .paseo/flows/scripts/wait-file; dry run off): stages
 #   profiles, plan, launch, allow, status, checknow, merge, fork of tests/plugin-step4-live.cjs (ORIGIN_AGENT, SERVER_ID; SEAT, EXPECT, FLOW per stage)
+# step 5 live (approved sessions only; scratch git repo opened as a Paseo workspace; dry run off): stages
+#   profiles, plan (GOAL), arena, interrogate, allow (SEAT), pick (PICK), merge (WINNER, LOSER), status of tests/plugin-step5-live.cjs (ORIGIN_AGENT, SERVER_ID, FLOW)
 # open the prototypes
 open prototypes/A-navigation.html prototypes/B-research.html prototypes/C-operations.html
 ```
@@ -163,18 +165,23 @@ Stable IDs: `ws-*` workspaces, `fl-*` flows, node IDs (`B1`, `B2`, …), `in-*` 
 | 2026-12-14 | **Launch admission** (`admitPlan`, run at launch, not on replay): the operator cap is 12 launches and a plan cannot raise it; the seats a template expands into must fit `min(plan.launchBudget, 12)`; dispatch still counts every launch. | Handoff: the coordinator cannot bypass the managed launch budget through a delegated workflow. Kept out of the reducer so flows stored earlier replay unchanged. |
 | 2026-12-14 | **Isolation fails closed.** A seat whose profile access is `isolatedWorktree` or `disposableTestCopy` launches with an isolation key (`flow/attempt`). Dry run simulates the copy. Live, plan check refuses it and `PaseoAdapter` refuses the launch, until worktree creation is built. This also refuses a live pipeline with `builder` or `challenger`. | Contract 3: "Block unsafe launches when isolation is unavailable" |
 | 2026-12-14 | **Capabilities.** A role's `requires` refuses a seat whose provider or host lacks it; a role's `pstack` instruction goes only to providers with pstack skills, others get the plain brief and a plan-check warning. Table: Claude has pstack on this host, Codex has none (static, `shortcut:` comment). | Contract 2: adapt the brief, show what is missing, never substitute providers silently |
-| 2026-12-14 | Merge is unchanged for templates: the losing candidates' findings appear in the merge preview like any done seat. The preview still needs a human, and Accept stays the default. | Smallest change; revisit if the preview gets noisy |
+| 2026-12-14 | ~~Merge is unchanged for templates: the losing candidates' findings appear in the merge preview like any done seat.~~ Replaced on 2026-12-15 (below). The preview still needs a human, and Accept stays the default. | Smallest change; revisit if the preview gets noisy |
+| 2026-12-15 | **Morning answers:** (1) a release permission is stale when a check reports a revision the gate did not approve (fail closed, no time expiry); (2) a blind Arena candidate may ask a question, the answer reaches only that candidate and the card says so; (3) after the pick the merge preview shows only the winner's findings; (4) live builder/challenger seats stay refused until per-seat worktrees exist (issue 22); (5) build per-seat worktrees on fakes, then a live Arena + Interrogate test with up to 8 sessions (5 Haiku, 3 Codex) in a scratch repo. | Felipe, 2026-12-15 |
+| 2026-12-15 | **Stale** (answer 1, already built): a release permission is stale when a check reports a revision the gate did not approve. It fails closed and never expires by time. Test: `server/engine/stops.test.ts` "a deployed revision you did not authorize is a stale authorization". | Felipe, 2026-12-15 |
+| 2026-12-15 | **Blind questions** (answer 2): a blind candidate may ask. The answer goes to that candidate's session only. The Inbox card and the Arena column say "Only this candidate gets this answer." Test: `arena.test.ts` "a blind candidate's question is answered to that candidate only". | Closes issue 26 |
+| 2026-12-15 | **Winner-only merge** (answer 3): a candidate enters the merge only when its selection gate is done and picked it. Losers, and every candidate after "No winner", stay visible in the Arena view. Judge and verifier findings still merge. Rule in `mergeBasis` (`shared/delivery.ts`). | Felipe, 2026-12-15 |
+| 2026-12-15 | **Per-seat worktrees** (answers 4 and 5): an isolated seat runs in its own background worktree workspace, branched off the origin checkout (`flows/<flow>/<step>-<n>`); the verifier branches off the picked candidate. The workspace is created with `idempotencyKey` = launch opKey and found again by key or branch after a crash; the agent uses `<opKey>/agent`. Every isolated seat gets the same copy rules (commit before you report), so prompts stay identical. Cleanup: an outbox op archives the copies when the flow ends done or cancelled; a done flow with a failed step keeps them. Live refusal lifted only when the origin is a git checkout. Runbook: "Seat worktrees". | Closes issue 22; Contract 3 |
 
-## Step 5 live test: what it needs (for Felipe's approval)
+## Step 5 live test: results (2026-12-15)
 
-Nothing below has run. Step 5 ran on fakes only.
+Scratch repo `/tmp/flows-step5-scratch`: `sum.js` with an off-by-one in `sumFirst` and a failing `node --test`. Results `prototypes/screenshots/step5-live-results.json` (17 of 17), screenshots `step5-live-*.png`, script `tests/plugin-step5-live.cjs`.
 
-- **Code first (no session).** Isolated seats need a real copy. Build it with `paseo.workspaces.create({ source, agent, idempotencyKey, background })`: one background worktree workspace per isolated seat, from one frozen base commit, then the agent inside it. Test it on a temp repo; then switch `hostCaps(false)` to include isolation. The SDK has this call; it is untested here.
-- **Scratch repo only.** `/tmp/flows-step5-scratch`: a tiny parser with a failing empty-input test and `.paseo/flows/scripts/`. Never one of Felipe's repos. After the run, assert `git status` is clean in the origin checkout and archive every created worktree workspace.
-- **Profiles.** New versions in the Flows DB (not `~/.paseo` config) that pin small models: builder, verifier on `claude-haiku-5-5`; challenger on Codex `gpt-6-luna`.
-- **Sessions.** Recommended: Arena and Interrogate, 8 sessions: 5 Haiku (origin, candidate, verifier, reviewer, reproducer) and 3 Codex (candidate, judge, reviewer). Smaller option: Arena only, 5 sessions (3 Haiku, 2 Codex).
-- **Checks.** Candidates report from different worktrees; the judge's transcript names no provider; the pick comes from the Inbox; the verifier runs in its own worktree on the picked commit; the reproducer reruns a reviewer's command; Codex calls `flow_report` without a prompt (issue 11 open point); the origin checkout stays clean.
-- **Dry run.** Off only during the test; restored after, with the test servers stopped.
+- **Sessions.** 8 of 8: Haiku 5 (origin, candidate A, judge, reviewer R2, reproducer), Codex `gpt-6-luna` 3 (candidate B, verifier, reviewer R1). Profiles: builder, lead, verifier on Haiku; challenger on Codex.
+- **Arena `flow-ee2a647c`.** A and B each ran in its own worktree workspace and committed on its own branch (4bc9e86, 8243c21). Same brief for both. The judge brief and transcript name no provider. Comparison and Inbox showed labels only until the pick. A picked in the Inbox; the verifier's worktree started at A's commit and confirmed `node --test` 2 of 2. Merge basis A, judge, verify (no B); delivered once.
+- **Interrogate `flow-72513e6d`.** Same origin. R1 and R2 reviewed A's commit in their own copies; the reproducer reran every finding on a clean copy: 5 confirmed (for example `sumFirst([1,2],3)` gives NaN). Merge delivered once.
+- **Isolation and cleanup.** Every seat agent's cwd was its own worktree; none ran in the origin. Each flow ran one cleanup op at done: 6 seat workspaces archived and their folders removed; 6 `flows/*` branches kept. Origin `git status` clean, HEAD unchanged.
+- **Prompts.** All seats reported via `flow_report`, Codex with no prompt. Denied 6 prompts: temp files under `/tmp`, `pkill`, and an `n = Infinity` run that never ends.
+- **After.** All agents, the scratch workspace and both scratch projects archived or deleted; `/tmp` folder removed; dry run restored and plugin reloaded; test servers stopped. flow-cf3b9b52 and flow-27bd402a untouched; DB copies replay the same with HEAD code except the new arena flow (winner-only basis).
 
 ## Open issues
 
@@ -197,12 +204,15 @@ Nothing below has run. Step 5 ran on fakes only.
 19. The Reconcile card (inspector and merge) is typechecked but not driven in a browser: dry run never produces an uncertain operation. The engine path (`op.reconciled`) is covered by tests.
 21. A real status script must not report `revision` yet: gate approvals hold report digests, not image digests, so any real revision would raise a stale authorization (fails closed). See `docs/tesselo-contracts.md`, "Known limit".
 20. The dry-run Tesselo simulator lives in memory. A plugin reload resets it: the backfill holds eu-west again and a run is resubmitted.
-22. Live isolated seats are refused until worktree creation is built (see "Step 5 live test"). This also blocks a live pipeline with `builder` or `challenger`.
+22. Closed. Each isolated seat gets its own Paseo worktree workspace (decision "Per-seat worktrees"). Live, isolated seats are admitted only when the origin is a git checkout.
 23. `PROVIDER_CAPS` is a static table. A third provider or another host needs a probe.
 24. Arena has no graft or integrate seat (handoff YAML `integrate: builder`). The pick goes straight to verification. Role overrides have no UI: they come from the template input only.
-26. A candidate can still ask a question; your Inbox answer gives only that candidate an extra turn. Follow-up and fork are blocked, questions are not. Decide: allow (today), or fail a blinded candidate's question.
+26. Closed. A blind candidate may ask; only that candidate gets the answer, and the cards say so (2026-12-15 decision).
 27. Two different overrides of one role both become `v2` (version = built-in + 1). Pin overrides in a store, like profiles, before overrides get a UI.
 28. Contract 2 asks to pin the pstack revision and hash for referenced instructions. Role `pstack` text names skills of pstack 0.15.50 without a hash.
+29. Blindness gap: a permission card shows the tool name, and Codex tools are named `CodexBash`, so a blind candidate's provider shows in the Inbox. Hide or normalize tool names on a blind candidate's card.
+30. Blindness gap: Claude seats add a `Co-Authored-By: Claude Haiku` trailer to their commits, and the judge can read commits with `git show`. Strip trailers in the copy rules, or give the judge diffs only.
+31. Seat branches `flows/<flow>/<step>-<n>` stay after cleanup (by design, they hold the work). Nothing deletes them yet; see the runbook.
 25. The arena demo reuses the research demo's goal text. A real arena needs a code task and a repo copy.
 5. Safari moves focus to buttons only with Option+Tab, unless the user changes a Safari setting. This is platform behavior.
 6. Plain scroll pans the canvas. Pinch or ⌘-scroll zooms. Real trackpad feel is not tested in headless runs.
@@ -242,3 +252,7 @@ Nothing below has run. Step 5 ran on fakes only.
 | 2026-12-14 | Step 5 | item 4 | Walkthrough on fakes in the real web client, `tests/plugin-arena-walkthrough.cjs`: 9 of 9 (template, capability refusal with Launch disabled, blind candidates, side-by-side comparison, Inbox pick, separate verifier, interrogate verdicts, narrow screen, no console errors). Results `prototypes/screenshots/step5-results.json`, screenshots `step5-*.png`. B walkthrough 24 of 24 (run twice), C walkthrough 9 of 9. Test servers stopped; dry run kept. |
 | 2026-12-14 | Step 5 · fakes | done | Arena and Interrogate on fakes. 152 of 152 tests (128 at the start); typecheck clean; audit finds only `client/web.ts`; plugin reloaded; walkthroughs step 5 9 of 9, B 24 of 24, C 9 of 9; live and dry DB copies replay identically with HEAD and new code (2 and 23 flows). No live session, no commit. The live test needs code for worktree creation and Felipe's approval: see "Step 5 live test". |
 | 2026-12-14 | Step 5 · fakes | review fixes | A plan could redefine `candidate@v1` without isolation and pass the check: `admitPlan` now refuses a built-in role changed under its version or one that drops a required capability (test added). The inspector showed a provider-specific cost label for a blind candidate: it shows tokens only. Isolation test now uses an origin with a cwd. Rejection messages no longer claim equal turns (issue 26). Issues 27-28 added. 152 of 152; typecheck clean; step 5 walkthrough 9 of 9 after a plugin reload; test servers stopped; dry run kept. |
+| 2026-12-15 | Step 5 | item 1 (decisions 1–3) | Stale confirmed by `stops.test.ts` "a deployed revision you did not authorize is a stale authorization". Blind question: answer reaches only that candidate; Inbox card and Arena column say "Only this candidate gets this answer." (`client/inbox.tsx`, `client/arena.tsx`); issue 26 closed. Winner-only merge in `mergeBasis` (`shared/delivery.ts`). Tests first (3 new in `arena.test.ts`). 155 of 155; typecheck clean. Decision 4 waits for item 2. |
+| 2026-12-15 | Step 5 | item 2 + decision 4 | Per-seat worktrees: `PaseoAdapter.seatCopy` (find by key or branch, else `workspaces.create` worktree branch-off with `idempotencyKey` = opKey, background, metadata), agent created in that workspace; `cleanup` command (`schedule.cleanup`, on done or cancel, not for a done flow with a failed step) archives the copies, tolerating already archived; verifier `isolation.from` = picked candidate; `DryAdapter` fakes copies; `hostCaps(dry, copies)` admits isolated seats live only with a git origin (server checks `git rev-parse`). Probe in a scratch repo: archiving a worktree workspace removes the folder and keeps the branch. Tests first: `server/seat-worktree.test.ts` (6, incl. crash between workspace and agent create), 4 in `arena.test.ts`, 1 in `script-launch.test.ts`; 2 refusal tests migrated. 166 of 166; typecheck clean. Runbook "Seat worktrees". Issue 22 closed. |
+| 2026-12-15 | Step 5 | item 3 | Walkthroughs on fakes after items 1–2 (plugin reloaded, dry run): B 24 of 24, C 9 of 9, arena 9 of 9. 166 of 166 tests. |
+| 2026-12-15 | Step 5 · live | done | Arena `flow-ee2a647c` and Interrogate `flow-72513e6d` live in `/tmp/flows-step5-scratch`, 8 of 8 sessions (Haiku 5, Codex 3). Separate worktrees per seat, identical briefs, blind until the Inbox pick, verifier on the picked commit, winner-only merge, each merge delivered once, origin checkout clean, copies archived at done and branches kept. Results 17 of 17 (`step5-live-results.json`). New issues 29–31 (two blindness gaps, kept branches). 166 of 166 tests; typecheck clean; walkthroughs B 24/24, C 9/9, arena 9/9. Cleanup done; dry run restored; test servers stopped. No commit. |

@@ -45,11 +45,19 @@ describe("launching a plan with a script step", () => {
 });
 
 describe("launch admission (step 5)", () => {
-  it("refuses a plan that raises its own launch budget, and an isolated seat on a live host", async () => {
+  it("refuses a plan that raises its own launch budget, and an isolated seat whose origin is not a git checkout", async () => {
     setup();
     const research = PlanSchema.parse({ version: 1, goal: "g", done: "d", maxActive: 1, launchBudget: 100, nodes: [{ id: "B1", kind: "seat", profile: "analyst", task: "t" }] });
     expect((await rt!.launch("draft-0001", research)).rejected).toMatch(/asks for 100 launches; the operator limit is 12/);
-    expect((await rt!.launch("draft-0001", TEMPLATES["arena@v1"]({ goal: "g", seed: "s" }))).rejected).toMatch(/needs an isolated copy, which this host cannot create yet/);
+    rt!.store.saveDraft({ id: "draft-0002", origin: { hostId: "h", workspaceId: "w", agentId: "o", cwd: mkdtempSync(join(tmpdir(), "no-git-")) }, goal: "g", status: "proposed", created: 0 });
+    expect((await rt!.launch("draft-0002", TEMPLATES["arena@v1"]({ goal: "g", seed: "s" }))).rejected).toMatch(/needs an isolated copy, which needs an origin with a git checkout/);
     expect(Object.keys(rt!.snapshot().flows)).toEqual([]);
+  });
+
+  it("admits isolated seats live when the origin is a git checkout: each gets its own worktree", async () => {
+    setup();
+    const r = await rt!.launch("draft-0001", TEMPLATES["arena@v1"]({ goal: "g", seed: "s" }));
+    expect(r.rejected).toBeUndefined();
+    expect(Object.keys(rt!.snapshot().flows)).toHaveLength(1);
   });
 });

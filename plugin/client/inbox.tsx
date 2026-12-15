@@ -4,6 +4,8 @@ import { View } from "react-native";
 import type { Action, Flow } from "../shared/domain";
 import { openBlockers } from "../shared/domain";
 import { mergeBasis } from "../shared/delivery";
+import { blinded } from "../shared/templates";
+import { ONLY_THIS_CANDIDATE } from "./arena";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, Row, T, useAct, useUi } from "./ui";
 
 export const openActions = (flows: Record<string, Flow>) =>
@@ -126,6 +128,7 @@ function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId:
             ))}
           </View>
           <Field label={a.options.length ? (picks.length ? "Add a note (optional)" : "Or write your own answer") : "Your answer"} value={text} onChange={setText} multiline testID={`answer-text-${a.id}`} />
+          {blinded(f, a.nodeId) ? <T size="sm" bold>{`Candidate ${a.nodeId} (blind). ${ONLY_THIS_CANDIDATE}`}</T> : null}
           {sent ? <><T size="sm" muted>{`Sends to ${a.nodeId} in the same session only:`}</T><Outgoing text={sent} /></> : <T size="sm" muted>Pick an option or write an answer to enable Send.</T>}
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Btn label={`Send to ${a.nodeId}`} primary disabled={!sent || busy} onPress={() => send(choice)} />

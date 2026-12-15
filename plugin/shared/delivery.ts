@@ -1,11 +1,15 @@
 // The text a merge sends to the origin chat. Shared so the merge preview shows exactly what the engine sends.
 // The origin has no other record of the work, so the text carries summaries and accepted claims, not only ids.
 import type { Flow } from "./domain";
+import { selectionOf } from "./templates";
+
+/** A candidate merges only once picked: losers and a "no winner" stay in the flow, never in the merge (Felipe, 2026-12-15). */
+const unpicked = (f: Flow, id: string) => { const g = selectionOf(f, id); return !!g && (g.status !== "done" || g.selected !== id); };
 
 /** The merge basis: done seats with an output newer than the last delivery. */
 export function mergeBasis(f: Flow) {
   const b: Record<string, number> = {};
-  for (const [id, n] of Object.entries(f.nodes)) if (n.spec.kind === "seat" && n.status === "done" && n.outputRev > (f.delivered[id] ?? 0)) b[id] = n.outputRev;
+  for (const [id, n] of Object.entries(f.nodes)) if (n.spec.kind === "seat" && n.status === "done" && n.outputRev > (f.delivered[id] ?? 0) && !unpicked(f, id)) b[id] = n.outputRev;
   return b;
 }
 

@@ -15,6 +15,8 @@ export interface Adapter {
   deliver(cmd: Extract<Command, { kind: "deliver" }>): Promise<{ receipt: string }>;
   /** Answers a tool permission only if it is still pending; `already` when it was resolved elsewhere. Never responds twice. */
   permit(cmd: Extract<Command, { kind: "permit" }>): Promise<{ already: boolean }>;
+  /** Archives the flow's seat copies; already archived ones count as done. */
+  cleanup(cmd: Extract<Command, { kind: "cleanup" }>): Promise<void>;
   inspect(cmd: Command): Promise<Inspection>;
 }
 
@@ -72,8 +74,8 @@ export class Runner {
   async recover() {
     for (const row of this.store.outbox("dispatching")) {
       const cmd = row.cmd;
-      // Read-only, so it is run again. Script checks must therefore be read-only too (docs/progress.md).
-      if (cmd.kind === "check" || cmd.kind === "reconcile") { this.store.mark(cmd.opKey, "pending"); continue; }
+      // Read-only or idempotent, so it is run again. Script checks must therefore be read-only too (docs/progress.md).
+      if (cmd.kind === "check" || cmd.kind === "reconcile" || cmd.kind === "cleanup") { this.store.mark(cmd.opKey, "pending"); continue; }
       const seen = await this.adapter.inspect(cmd).catch((x) => ({ inconclusive: String(x) }) as Inspection);
       this.settle(cmd, seen, "lost at restart");
     }
@@ -87,6 +89,7 @@ export class Runner {
       else if (cmd.kind === "check") this.result(cmd, { type: "wait.checked", waitId: cmd.waitId, ...(await this.adapter.check(cmd)) });
       else if (cmd.kind === "deliver") this.result(cmd, { type: "merge.receipt", opKey: cmd.opKey, receipt: (await this.adapter.deliver(cmd)).receipt });
       else if (cmd.kind === "permit") this.permitted(cmd, (await this.adapter.permit(cmd)).already);
+      else if (cmd.kind === "cleanup") { await this.adapter.cleanup(cmd); this.store.mark(cmd.opKey, "done"); }
       else this.store.mark(cmd.opKey, "done"); // reconcile: shown to the user from the engine state
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

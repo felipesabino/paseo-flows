@@ -1,6 +1,6 @@
 // The worker report contract: a seat calls the flow_report tool; a fenced `flow-report` JSON block is the fallback.
 import { z } from "zod";
-import { FindingSchema, PlanSchema, type Plan } from "./domain";
+import { FindingSchema, PlanSchema, type Plan, type Profile } from "./domain";
 
 export const ReportSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("done"), summary: z.string().min(1).max(2000), findings: z.array(FindingSchema).max(50) }),
@@ -45,10 +45,17 @@ export function parseReport(text: string | null | undefined): { ok: true; report
   return r.success ? { ok: true, report: r.data } : { ok: false, error: `The flow-report block is invalid: ${r.error.issues[0]?.path.join(".")} ${r.error.issues[0]?.message}` };
 }
 
-export const planContract = (goal: string, profiles: string[]) => [
+/** One line per profile so the planner knows when to pick it: id, role, access, and the first sentence of its instructions. */
+const profileLine = (p: Pick<Profile, "id" | "role" | "access" | "instructions">) => {
+  const use = p.instructions?.split(/(?<=\.)\s/)[0]?.slice(0, 200);
+  return `- ${p.id}: ${p.role}, ${p.access}${use ? `. ${use}` : ""}`;
+};
+
+export const planContract = (goal: string, profiles: Pick<Profile, "id" | "role" | "access" | "instructions">[]) => [
   `Flows asks you to propose a plan for: ${goal}`,
   "Split the work into 2-4 independent branches if that helps; otherwise one seat. Do not start the work.",
-  `Use only these profiles: ${profiles.join(", ")}.`,
+  "Use only these profiles:",
+  ...profiles.map(profileLine),
   "Reply with exactly one fenced block tagged flow-plan that holds JSON, for example:",
   "```flow-plan",
   '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"...","done":"<how we know this step is finished>"},{"id":"join","kind":"join","task":"All branches report","needs":["B1"]}]}',

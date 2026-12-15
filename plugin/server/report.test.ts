@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePlan, parseReport } from "../shared/report";
+import { parsePlan, parseReport, planContract } from "../shared/report";
 import { costText } from "../shared/usage";
 import { messageIdFor } from "./paseo-adapter";
 
@@ -54,5 +54,17 @@ describe("cost label", () => {
   });
   it("says so when the provider reports no cost", () => {
     expect(costText(u(0, 0))).toBe("Cost not reported by provider");
+  });
+});
+
+describe("plan contract", () => {
+  it("lists each profile with its role, access and first instruction sentence", () => {
+    const text = planContract("g", [
+      { id: "builder", role: "implementation", access: "isolatedWorktree" },
+      { id: "designer", role: "implementation", access: "isolatedWorktree", instructions: "Use for UI steps. Then much more detail." },
+    ]);
+    expect(text).toContain("- builder: implementation, isolatedWorktree\n");
+    expect(text).toContain("- designer: implementation, isolatedWorktree. Use for UI steps.\n");
+    expect(text).not.toContain("much more detail");
   });
 });

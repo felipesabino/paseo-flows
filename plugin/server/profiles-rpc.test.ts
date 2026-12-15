@@ -153,3 +153,17 @@ describe("[migration] real schema-3 copy: before/after counts", () => {
     expect(after.eventsSha).toBe(before.eventsSha);
   });
 });
+
+describe("[seed] a seed id missing from an existing store is added at start", () => {
+  it("adds designer to a store that predates it, and keeps edited seeds", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flows-seed-"));
+    writeFileSync(join(dir, "dry-run"), "");
+    const s = new Store(join(dir, "flows-dry.db"));
+    s.saveProfile({ id: "builder", name: "Mine", provider: "codex", role: "implementation", access: "isolatedWorktree" });
+    s.close();
+    const rt = new FlowsRuntime(dir);
+    const ids = rt.store.profiles().map((p) => `${p.id}@v${p.v}`);
+    expect(ids).toContain("designer@v1");
+    expect(ids.filter((x) => x.startsWith("builder@"))).toEqual(["builder@v1"]);
+  });
+});

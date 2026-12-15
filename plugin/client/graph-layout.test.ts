@@ -92,7 +92,7 @@ test("a fork that also has needs sits on a deeper row with a vertical fork edge"
   });
 });
 
-test("fitNodeWidth clamps between 132 and 240 px based on available panel width", () => {
+test("fitNodeWidth clamps between 180 and 240 px based on available panel width", () => {
   const f = flowWithForks("B2"); // row 0 has 4 cards: 2 normal gaps + 1 fork gap
   const rowGaps = 2 * GX + FORK_GX;
   expect(fitNodeWidth(f, 0)).toBe(W_MAX);

@@ -1,7 +1,7 @@
 // Top-down graph layout, pure so it can be tested: rows by dependency depth, each row centered horizontally.
 import type { Flow } from "../shared/domain";
 
-export const W_MIN = 132, W_MAX = 240, H = 60, GX = 20, FORK_GX = 56, GY = 36;
+export const W_MIN = 180, W_MAX = 240, H = 60, GX = 20, FORK_GX = 56, GY = 36;
 export type Pt = { x: number; y: number };
 export type LaidEdge = { from: string; to: string; fork: boolean; a: Pt; b: Pt };
 

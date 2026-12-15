@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Rework (Fix & Recheck) — HTML UI Tests</title>
+<style>
+  body { margin: 0; padding: 16px; background: #111318; color: #eceef2; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; }
+  .pass { color: #4ade80; }
+  .fail { color: #f87171; }
+  ul { list-style: none; padding: 0; margin: 8px 0 16px; }
+  li { padding: 3px 0; }
+  iframe { width: 1360px; height: 820px; border: 1px solid #363944; border-radius: 8px; background: #16171b; }
+</style>
+</head>
+<body>
+<h2 id="summary">Running rework prototype UI tests…</h2>
+<ul id="results"></ul>
+<iframe id="frame" src="./index.html"></iframe>
+<script>
+const results = [];
+const list = document.getElementById("results");
+
+function check(name, fn) {
+  try {
+    fn();
+    results.push({ name, status: "passed" });
+    const li = document.createElement("li");
+    li.className = "pass";
+    li.textContent = "PASS: " + name;
+    list.appendChild(li);
+  } catch (e) {
+    results.push({ name, status: "failed", message: String(e && e.message ? e.message : e) });
+    const li = document.createElement("li");
+    li.className = "fail";
+    li.textContent = "FAIL: " + name + " — " + (e && e.message ? e.message : e);
+    list.appendChild(li);
+  }
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg || "assertion failed");
+}
+
+const frame = document.getElementById("frame");
+frame.addEventListener("load", () => {
+  const win = frame.contentWindow;
+  const doc = frame.contentDocument;
+
+  check("1. Verifier rejected state shows Verdict: rejected finding and round 1 Rework button", () => {
+    win.__protoSetScenario("verifier_reject");
+    const panel = doc.querySelector('[data-testid="rework-panel"]');
+    const btn = doc.querySelector('[data-testid="rework-btn"]');
+    assert(panel, "rework panel visible");
+    assert(btn && /Rework: fix & recheck \(round 1 of 2\)/.test(btn.textContent), "rework button text: " + (btn && btn.textContent));
+    assert(/Verdict: rejected/.test(doc.getElementById("inspector").textContent), "verdict badge visible");
+    assert(/Adds V1-fix-1 \(fork of B1/.test(panel.textContent), "explains fix seat");
+    assert(/V1-recheck-1 \(fork of V1/.test(panel.textContent), "explains recheck seat");
+  });
+
+  check("2. Clicking Rework adds V1-fix-1 (forkOf B1) and V1-recheck-1 (forkOf V1, needs V1-fix-1)", () => {
+    win.__protoSetScenario("verifier_reject");
+    doc.querySelector('[data-testid="rework-btn"]').click();
+    const fixCard = doc.querySelector('[data-testid="step-V1-fix-1"]');
+    const recheckCard = doc.querySelector('[data-testid="step-V1-recheck-1"]');
+    assert(fixCard, "V1-fix-1 rendered in graph");
+    assert(recheckCard, "V1-recheck-1 rendered in graph");
+    assert(/Rework round 1 of 2 in progress/.test(doc.querySelector('[data-testid="rework-panel"]').textContent), "in-progress state shown");
+    assert(!doc.querySelector('[data-testid="rework-btn"]'), "duplicate rework button hidden while in progress");
+  });
+
+  check("3. Gate REJECT state offers both Rework button and Reopen gate (node.retry) button", () => {
+    win.__protoSetScenario("gate_rejected");
+    const btn = doc.querySelector('[data-testid="rework-btn"]');
+    const reopen = doc.querySelector('[data-testid="reopen-gate-btn"]');
+    assert(btn && /Rework: fix & recheck \(round 1 of 2\)/.test(btn.textContent), "gate rework button visible");
+    assert(reopen && /Reopen gate/.test(reopen.textContent), "reopen gate button visible");
+    reopen.click();
+    const g1 = doc.querySelector('[data-testid="step-G1"]');
+    assert(g1.getAttribute("aria-label").endsWith(", Needs you"), "gate reopened to Needs you");
+  });
+
+  check("4. Gate Rework adds G1-fix-1 and G1-recheck-1 and blocks G1 on G1-recheck-1", () => {
+    win.__protoSetScenario("gate_rejected");
+    doc.querySelector('[data-testid="rework-btn"]').click();
+    assert(doc.querySelector('[data-testid="step-G1-fix-1"]'), "G1-fix-1 added");
+    assert(doc.querySelector('[data-testid="step-G1-recheck-1"]'), "G1-recheck-1 added");
+    assert(doc.querySelector('[data-testid="step-G1"]').getAttribute("aria-label").endsWith(", Blocked"), "G1 reopened as Blocked waiting on recheck");
+  });
+
+  check("5. Cap reached after 2 rounds disables rework button and explains limit", () => {
+    win.__protoSetScenario("cap_reached");
+    const cappedBtn = doc.querySelector('[data-testid="rework-capped-btn"]');
+    assert(cappedBtn && cappedBtn.disabled, "capped button is disabled");
+    assert(!doc.querySelector('[data-testid="rework-btn"]'), "active rework button absent");
+    assert(/Rework limit reached \(2 of 2 rounds\)/.test(doc.querySelector('[data-testid="rework-panel"]').textContent), "cap explanation shown");
+  });
+
+  const failed = results.filter((r) => r.status === "failed").length;
+  const summary = document.getElementById("summary");
+  summary.textContent = failed === 0 ? `ALL ${results.length} PROTOTYPE UI TESTS PASSED` : `${failed} of ${results.length} FAILED`;
+  summary.className = failed === 0 ? "pass" : "fail";
+  window.__testReport = { passed: results.length - failed, failed, results };
+});
+</script>
+</body>
+</html>

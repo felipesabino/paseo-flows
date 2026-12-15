@@ -17,7 +17,7 @@ export const REPORT_TOOL = "flow_report";
 export const ReportToolInput = z.object({
   status: z.enum(["done", "question", "failed"]),
   summary: z.string().optional().describe("done: 2-4 sentences"),
-  findings: z.array(FindingSchema).optional().describe("done: one claim each, with sources and limits; may be empty"),
+  findings: z.array(FindingSchema).optional().describe("done: one claim each, with sources and limits; verifier seats set verdict 'passed' or 'rejected'; may be empty"),
   question: z.string().optional().describe("question: what you need decided"),
   options: z.array(z.string()).optional().describe("question: 2-6 short options"),
   multi: z.boolean().optional().describe("question: true if several options may be picked"),
@@ -31,7 +31,7 @@ export const REPORT_CONTRACT = [
   '{"status":"done","summary":"<2-4 sentences>","findings":[{"id":"F-<step>-1","claim":"<one claim>","sources":["<url or source id>"],"limits":"<what is not verified>"}]}',
   "```",
   'If you need a decision, use {"status":"question","question":"...","options":["...","..."],"multi":false} instead. If you cannot finish, use {"status":"failed","reason":"..."}.',
-  "An empty findings list is a valid result when you found no evidence. Do not invent sources.",
+  "An empty findings list is a valid result when you found no evidence. Do not invent sources. Verifier seats: set verdict \"rejected\" on any finding that fails a check (or \"passed\" when it passes).",
 ].join("\n");
 
 /** Reads the last flow-report block. Missing or invalid means the turn did not report: never treated as done. */

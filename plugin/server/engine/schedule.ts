@@ -78,11 +78,11 @@ export function dispatch(f: Flow, out: Command[]) {
     f.budget.launchesUsed += 1;
     setStatus(n, "launching");
     // An isolated seat runs in its own copy; the adapter must create it or refuse the launch.
-    // The copy starts from the picked candidate, else the step it forks, else the one isolated step it needs.
+    // The copy starts from the picked candidate, else the one isolated step it needs (e.g. recheck from fix), else the step it forks.
     const copyOf = (id: string) => f.nodes[id].attempts.filter((x) => f.attempts[x].via === "launch" && ISOLATED_ACCESS.includes(f.profiles[f.attempts[x].profile]?.access ?? "")).at(-1);
     const picked = n.spec.needs.map((d) => f.nodes[d].selected).find(Boolean);
     const isoNeeds = n.spec.needs.filter((d) => f.nodes[d].status === "done" && !blinded(f, d) && copyOf(d)); // a blind candidate never seeds a copy
-    const base = picked ?? n.spec.forkOf ?? (isoNeeds.length === 1 ? isoNeeds[0] : undefined);
+    const base = picked ?? (isoNeeds.length === 1 ? isoNeeds[0] : undefined) ?? n.spec.forkOf;
     const from = base && copyOf(base);
     const isolation = ISOLATED_ACCESS.includes(profile.access) ? { isolation: { access: profile.access, key: `${f.id}/${a.id}`, ...(from ? { from: `${f.id}/${from}` } : {}) } } : {};
     // A seat judging blind candidates gets their diffs from Flows, never their commits (issue 30).

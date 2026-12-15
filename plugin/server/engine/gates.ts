@@ -49,3 +49,22 @@ export function reopenGates(f: Flow, changedId: string) {
     setStatus(g, "needs_input", `${changedId} changed after approval (now r${a.rev}, ${a.digest}). Approve again.`);
   }
 }
+
+/** Reopen a rejected (failed) gate so schedule() can open a fresh approval action once upstream needs are met. */
+export function retryGate(f: Flow, gateId: string, reason?: string): string | undefined {
+  if (f.state === "cancelled") return "The flow is cancelled.";
+  const g = f.nodes[gateId];
+  if (!g) return `Unknown step ${gateId}.`;
+  if (g.spec.kind !== "gate") return `Only a rejected gate can be retried; ${gateId} is a ${g.spec.kind}.`;
+  if (g.status !== "failed") return `Gate ${gateId} is ${g.status}, not rejected.`;
+  g.approval = undefined;
+  g.selected = undefined;
+  setStatus(g, "blocked", reason);
+  // Clear stale dead-step reasons on downstream blocked nodes so schedule() re-evaluates them cleanly.
+  for (const d of downstream(f, gateId)) {
+    const dn = f.nodes[d];
+    if (dn.status === "blocked") dn.reason = undefined;
+  }
+  if (f.state === "done") f.state = "running";
+  return undefined;
+}

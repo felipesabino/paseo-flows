@@ -16,7 +16,7 @@ const role = (id: string, brief: string, requires: Capability[] = [], pstack?: s
 export const ROLES: Record<string, Role> = {
   candidate: role("candidate", "You are one of several candidates working on the same task, each in its own copy. You cannot see the others. Work only in your own copy and never write the origin checkout. Produce the artifact and a short rationale naming the alternatives you rejected. Report each check you ran as a finding with its command (repro), expected and actual output.", ["isolation"]),
   judge: role("judge", "Score each candidate, by its label only, on each rubric criterion, and recommend a base. You are not told who or which model wrote a candidate; do not guess. Report one finding per candidate with its scores.", [], "Follow Phase C (Cross-judge) of the pstack arena skill."),
-  verifier: role("verifier", "Verify the selected candidate independently, in your own clean copy: rerun its checks and report each as a finding with command, expected and actual output. Do not fix anything.", ["isolation"]),
+  verifier: role("verifier", "Verify the selected candidate independently, in your own clean copy: rerun its checks and report each as a finding with command, expected and actual output. Set verdict \"rejected\" on any finding that fails verification (or \"passed\" when it passes). Do not fix anything.", ["isolation"]),
   reviewer: role("reviewer", "Break this under your hypothesis. Prove each finding with a run in your own disposable copy: a failing test, a repro script or command output. Report each finding with the exact command (repro), the output it printed (actual) and the output the intent requires (expected). Leave out anything you did not run. No findings is a valid result. Do not fix anything.", ["isolation"], "Follow the adversary brief of the pstack interrogate skill."),
   reproducer: role("reproducer", "Rerun each reviewer finding's command on a clean copy. Set verdict confirmed when the output shows the failure, unconfirmed when you could not run it (an unavailable fixture means unverified), dismissed when the run does not show it. Merge findings that share a root cause. Do not fix anything: a fix needs a new task.", ["isolation"]),
 };
@@ -188,3 +188,5 @@ export function admitPlan(plan: Plan, profiles: Profile[], host: Capability[]): 
   }
   return { errors, warnings };
 }
+
+export { buildReworkPair, hasRejectFinding, isRejectedGate, isRejectedVerifier, MAX_REWORK_ROUNDS, reworkRounds, reworkStatus, reworkTarget, type ReworkStatus } from "./rework";

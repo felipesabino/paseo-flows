@@ -35,6 +35,12 @@ export const PlanNodeSchema = z.object({
   role: z.string().regex(/^[a-z][\w-]{0,30}@v\d+$/).optional(),
   /** Gate only: a selection gate. The human picks one of these candidate steps, or none. */
   select: z.array(z.string()).min(1).max(6).optional(),
+  /** Rework metadata set when this seat belongs to a fix-and-recheck pair. */
+  rework: z.object({
+    target: z.string().min(1).max(41),
+    round: z.number().int().min(1),
+    role: z.enum(["fix", "recheck"]),
+  }).optional(),
 });
 export const CAPABILITIES = ["isolation", "pstack"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
@@ -166,8 +172,8 @@ export const FindingSchema = z.object({
   repro: z.string().max(1000).optional(),
   expected: z.string().max(1000).optional(),
   actual: z.string().max(1000).optional(),
-  /** Set by a reproducer seat after rerunning the command on a clean copy. */
-  verdict: z.enum(["confirmed", "unconfirmed", "dismissed"]).optional(),
+  /** Set by a reproducer seat ("confirmed" | "unconfirmed" | "dismissed") or a verifier seat ("passed" | "rejected"). */
+  verdict: z.enum(["confirmed", "unconfirmed", "dismissed", "passed", "rejected"]).optional(),
 });
 export type Finding = z.output<typeof FindingSchema>;
 
@@ -315,6 +321,8 @@ export type EngineEvent =
   | E<"merge.confirmed", { mergeId: string }>
   | E<"merge.receipt", { opKey: string; receipt: string }>
   | E<"node.followup", { nodeId: string; text: string }>
+  | E<"node.retry", { nodeId: string; reason?: string }>
+  | E<"node.rework", { nodeId: string; note?: string }>
   | E<"branches.delete_requested", {}>
   | E<"branches.deleted", { opKey: string; deleted: string[] }>
   // Permission keys: `perm:${agentId}:${requestId}` and `perm:${agentId}:${requestId}:resolved`, whoever saw it first.

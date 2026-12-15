@@ -5,7 +5,7 @@ import type { Flow, Node } from "../shared/domain";
 import { usageShort } from "../shared/usage";
 import { fitNodeWidth, GY, H, layout, type Pt, W_MAX } from "./graph-layout";
 import { scriptOf, waitLine } from "./wait";
-import { pinnedProfile, StatusLabel, STATUS_LABEL, T, useUi } from "./ui";
+import { pinnedProfile, StatusLabel, STATUS_LABEL, statusTone, T, useUi } from "./ui";
 import { blinded } from "../shared/templates";
 
 const STROKE = 2;
@@ -48,11 +48,12 @@ function StepCard({ f, id, selected, dim, onSelect, absolute, width = W_MAX }: {
       {absolute ? (
         <>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <View style={{ flexShrink: 0 }}><StatusLabel status={n.status} /></View>
+            <View style={{ width: 8, height: 8, borderRadius: 4, flexShrink: 0, backgroundColor: statusTone(c, n.status) }} />
             <T size="sm" bold lines={1} style={{ flex: 1, lineHeight: 16 }}>{`${id} · ${n.spec.task}`}</T>
           </View>
           <T size="sm" muted lines={1} style={{ lineHeight: 14 }}>{providerOf(f, n) || " "}</T>
-          <T size="sm" muted lines={1} style={{ fontSize: 11, lineHeight: 13 }}>{wl || reasonOf(f, n) || " "}</T>
+          {/* The status word stays in text here: the dot alone would carry it by color only. */}
+          <T size="sm" muted lines={1} style={{ fontSize: 11, lineHeight: 13 }}>{[STATUS_LABEL[n.status], wl || reasonOf(f, n)].filter(Boolean).join(" · ")}</T>
         </>
       ) : (
         <>

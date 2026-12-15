@@ -21,6 +21,13 @@ describe("plan validation", () => {
     expect(w.store.state.flows.f1).toBeUndefined();
   });
 
+  it("a seat's brief names its own done criterion apart from the whole flow's", async () => {
+    const w = await start({ ...RESEARCH, nodes: [{ id: "a", kind: "seat", profile: "buyer", task: "x", done: "Three buyers named" }, { id: "b", kind: "seat", profile: "buyer", task: "y" }] });
+    const brief = (id: string) => w.store.outbox("done").map((x) => x.cmd).flatMap((c) => (c.kind === "launch" && c.attemptId === `${id}#1` ? [c.brief] : []))[0];
+    expect(brief("a")).toContain(`Your step is done when: Three buyers named\nThe whole flow is done when: ${RESEARCH.done}`);
+    expect(brief("b")).not.toMatch(/Your step is done when|^Done when/m);
+  });
+
   it("fork edges are history only and never block scheduling", async () => {
     const w = await start({ ...RESEARCH, maxActive: 4, nodes: [...RESEARCH.nodes, { id: "B2a", kind: "seat", profile: "analyst", task: "Narrow B2", forkOf: "B2" }] });
     expect(w.node("B2a").status).toBe("running");

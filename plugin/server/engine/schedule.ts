@@ -101,13 +101,17 @@ export function newAttempt(f: Flow, nodeId: string, via: Attempt["via"], opKey: 
 /** A git object name (7-40 hex, at least one letter), as a candidate names its commit. */
 const COMMIT = /\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g;
 
+/** A seat's own done criterion, if the plan gives one, then the flow's, labelled so a seat does not take it as its own. */
+const doneLines = (f: Flow, s: Flow["nodes"][string]["spec"]) =>
+  [`Your task: ${s.task}`, s.done ? `Your step is done when: ${s.done}` : "", `The whole flow is done when: ${f.plan.done}`];
+
 export function briefFor(f: Flow, id: string) {
   const n = f.nodes[id];
   const from = [...n.spec.needs, ...(n.spec.forkOf ? [n.spec.forkOf] : [])];
   const role = roleOf(f.plan, n.spec);
   if (role) return roleBrief(f, id, role, from);
   const inputs = from.map((d) => f.nodes[d].artifact).filter(Boolean).map((a) => `${a!.uri}@${a!.rev} (${a!.digest})`);
-  return [`Goal: ${f.plan.goal}`, `Your task: ${n.spec.task}`, `Done when: ${f.plan.done}`, inputs.length ? `Inputs: ${inputs.join(", ")}` : "", "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
+  return [`Goal: ${f.plan.goal}`, ...doneLines(f, n.spec), inputs.length ? `Inputs: ${inputs.join(", ")}` : "", "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
 }
 
 /**
@@ -128,6 +132,6 @@ function roleBrief(f: Flow, id: string, role: NonNullable<ReturnType<typeof role
       ...(x.findings ?? []).map((g) => t(`- ${g.id}: ${g.claim}${g.repro ? ` (repro: ${g.repro}; expected: ${g.expected ?? "?"}; actual: ${g.actual ?? "?"})` : ""}`)),
     ];
   });
-  return [`Goal: ${f.plan.goal}`, `Role ${role.id}@v${role.v}: ${role.brief}${pstack}`, `Your task: ${n.spec.task}`, `Done when: ${f.plan.done}`,
+  return [`Goal: ${f.plan.goal}`, `Role ${role.id}@v${role.v}: ${role.brief}${pstack}`, ...doneLines(f, n.spec),
     inputs.length ? `Inputs:\n${inputs.join("\n")}` : "", "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
 }

@@ -1,20 +1,20 @@
 {
- "flowId": "flow-89bca9bd",
+ "flowId": "flow-ea3c1281",
  "results": [
   {
    "name": "R1. Page 1 launches a research flow; B1 and B2 run",
    "status": "passed"
   },
   {
-   "name": "R2. Page 1 goes stale: offline, then the proxy is killed; its Pause click cannot reach the daemon",
+   "name": "R2. Page 1 goes stale: offline, then the proxy is killed; its Pause click is kept as pending, not sent",
    "status": "passed"
   },
   {
-   "name": "R3. The proxy restarts; page 2 reports B1 done and pauses the flow while page 1 is still stale",
+   "name": "R3. The proxy restarts; page 2 reports B1 done while page 1 is still stale",
    "status": "passed"
   },
   {
-   "name": "R4. Page 1 reconnects without a reload and catches up: B1 Done, flow paused",
+   "name": "R4. Page 1 reconnects without a reload, catches up (B1 Done) and its pending Pause is sent",
    "status": "passed"
   },
   {

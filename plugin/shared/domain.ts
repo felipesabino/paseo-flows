@@ -16,6 +16,8 @@ export const PlanNodeSchema = z.object({
   id: z.string().regex(/^[A-Za-z][\w-]{0,40}$/),
   kind: z.enum(["seat", "adapter", "gate", "join"]),
   task: z.string().min(1),
+  /** What finishes this step alone; `plan.done` is the whole flow's criterion. */
+  done: z.string().min(1).max(500).optional(),
   needs: z.array(z.string()).default([]),
   /** History only: a fork records where it came from and never blocks scheduling. */
   forkOf: z.string().optional(),

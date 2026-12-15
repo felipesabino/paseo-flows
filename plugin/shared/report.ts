@@ -51,7 +51,7 @@ export const planContract = (goal: string, profiles: string[]) => [
   `Use only these profiles: ${profiles.join(", ")}.`,
   "Reply with exactly one fenced block tagged flow-plan that holds JSON, for example:",
   "```flow-plan",
-  '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"..."},{"id":"join","kind":"join","task":"All branches report","needs":["B1"]}]}',
+  '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"...","done":"<how we know this step is finished>"},{"id":"join","kind":"join","task":"All branches report","needs":["B1"]}]}',
   "```",
 ].join("\n");
 

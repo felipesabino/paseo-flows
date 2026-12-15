@@ -35,6 +35,7 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
       <View style={{ gap: 4 }}>
         <T size="sm" muted>{`${n.spec.kind === "seat" ? "Seat" : n.spec.kind === "gate" ? "Human gate" : n.spec.kind === "join" ? "Join point" : "Adapter step"} · ${f.id}`}</T>
         <T size="lg" bold>{`${id} · ${n.spec.task}`}</T>
+        {n.spec.done ? <T size="sm" muted>{`Step done when: ${n.spec.done}`}</T> : null}
         <StatusLabel status={n.status} />
         {n.reason ? <T muted>{n.reason}</T> : null}
         {n.spec.forkOf ? <T size="sm" muted>{`Forked from ${n.spec.forkOf}. The fork edge is history: it never blocks scheduling.`}</T> : null}

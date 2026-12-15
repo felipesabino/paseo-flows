@@ -71,7 +71,7 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
       <Card>
         <T size="sm" muted>{`Draft plan from ${draft.origin.agentId} · nothing runs until you press Launch`}</T>
         <T bold>{plan.goal}</T>
-        <T muted>{`Done when: ${plan.done}`}</T>
+        <T muted>{`The whole flow is done when: ${plan.done}`}</T>
       </Card>
       <Card testID="plan-template">
         <T bold>Template</T>
@@ -103,6 +103,7 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
               <>
                 {n.role ? <T size="sm" muted>{`Role ${n.role}${n.group === "candidates" ? " · same brief for every candidate" : ""}`}</T> : null}
                 <Field label={`Task for ${n.id}`} value={n.task} onChange={(task) => edit(n.id, { task })} multiline />
+                {n.done ? <T size="sm" muted>{`Step done when: ${n.done}`}</T> : null}
                 <T size="sm" muted>Profile</T>
                 <Row>{profiles.map((p) => <Btn key={p} small role="radio" a11y={`${n.id} profile ${p}`} label={p} selected={n.profile === p} onPress={() => edit(n.id, { profile: p })} />)}</Row>
               </>

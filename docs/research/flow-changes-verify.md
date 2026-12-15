@@ -43,3 +43,15 @@ Pass in the table means the unit tests for that change pass. It does not mean th
 4. Run the ship step against a scratch bare repo as the remote, never this repo's `main`.
 5. Capture screenshots into `docs/screenshots/flow-changes/verify/`.
 6. Restore the plugin source and remove the dry-run marker: `rm ~/.paseo-flows/dry-run`, then reload.
+
+## Ship step dry run (change 1), no plugin reload
+
+Ran `.paseo/flows/scripts/open-pr` (the script behind `SHIP_SCRIPT`) with `FLOW_ID=flow-verify`, seat `accept`, base `main`. The remote was a scratch bare repo at `/tmp/ship-verify/remote.git`, cloned to `/tmp/ship-verify/work`. Its `origin` is that bare repo, never this repo's origin. `gh` was a stub at `/tmp/ship-verify/bin/gh`: it keeps PR state in a file (OPEN or MERGED) and never contacts GitHub. The stub is why this is a dry run.
+
+- Run 1: pushed nothing new, created PR #1, saw MERGEABLE and CI SUCCESS, merged, deleted `flows/flow-verify/accept-1` on the scratch remote. Output: `#1 merged. Pull main in the plugin checkout, then reload.` Exit 0. After the run, the scratch remote has only `main`.
+- Run 2: same output, exit 0. The script exits early when the PR is already merged.
+- Limit: the stub merge does not move `main` on the scratch remote. The result is verified for the script's branch flow and cleanup, not for the merge commit content.
+
+Result for change 1: **pass on a dry-run remote**. Live (real GitHub PR and merge) is not verified.
+
+Changes 2, 4, 5 and 6 are still not verified live. The live check needs your approval to reload the plugin, and no reload was done here.

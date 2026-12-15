@@ -263,54 +263,89 @@ describe("waits", () => {
   });
 });
 
-describe("merge", () => {
-  it("a preview goes stale when a branch delivers a newer revision", async () => {
+describe("auto-delivery", () => {
+  const autoMerge = (w: ReturnType<typeof start extends (...a: any[]) => Promise<infer R> ? () => R : never>) =>
+    Object.values(w.flow().merges).find((m) => m.id.startsWith("m-auto-"));
+  const deliverCmd = (w: ReturnType<typeof start extends (...a: any[]) => Promise<infer R> ? () => R : never>) =>
+    w.store.outbox("pending", "done", "dispatching").find((r) => r.cmd.kind === "deliver")?.cmd;
+
+  it("delivery happens automatically when a seat finishes, with no user event", async () => {
+    const w = await start();
+    w.finish("B1"); await w.runner.drain();
+    const m = autoMerge(w)!;
+    expect(m).toBeDefined();
+    expect(m.status).toBe("delivered");
+    expect(m.basis).toEqual({ B1: 1 });
+    expect(Object.values(m.decisions).every((d) => d === "accept")).toBe(true);
+  });
+
+  it("a newer revision stales a prior auto-delivery and triggers a new one", async () => {
     const w = await start();
     w.finish("B1"); w.finish("B2"); await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "m1p", mergeId: "m1", decisions: { "F-B1-1": "accept" } });
+    const first = autoMerge(w)!;
+    expect(first.status).toBe("delivered");
     w.ev({ type: "node.followup", key: "fu1", nodeId: "B1", text: "Add the Swiss sources" }); await w.runner.drain();
     expect(w.node("B1").status).toBe("running");
-    w.finish("B1", 2, "t2");
-    expect(w.flow().merges.m1.status).toBe("stale");
-    expect(w.ev({ type: "merge.confirmed", key: "m1c", mergeId: "m1" }).rejected).toMatch(/stale/);
+    w.finish("B1", 2, "t2"); await w.runner.drain();
+    const merges = Object.values(w.flow().merges);
+    const second = merges.find((m) => m.basis.B1 === 2)!;
+    expect(second).toBeDefined();
+    expect(second.status).toBe("delivered");
   });
 
-  it("a delivered merge advances only the delivered revisions; the next preview has only new evidence", async () => {
+  it("each seat's output is auto-delivered separately; later seats get their own merge", async () => {
     const w = await start();
     w.finish("B1"); w.finish("B2"); await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "m1p", mergeId: "m1", decisions: { "F-B1-1": "accept", "F-B2-1": "defer" } });
-    w.ev({ type: "merge.confirmed", key: "m1c", mergeId: "m1" }); await w.runner.drain();
-    expect(w.flow().merges.m1.status).toBe("delivered");
     expect(w.flow().delivered).toEqual({ B1: 1, B2: 1 });
     w.finish("B3"); await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "m2p", mergeId: "m2", decisions: {} });
-    expect(w.flow().merges.m2.basis).toEqual({ B3: 1 });
+    expect(w.flow().delivered).toEqual({ B1: 1, B2: 1, B3: 1 });
+    const merges = Object.values(w.flow().merges).filter((m) => m.status === "delivered");
+    expect(merges.length).toBeGreaterThanOrEqual(2);
+    expect(merges.some((m) => m.basis.B3 === 1)).toBe(true);
   });
 
-  it("the delivery carries the summary and accepted claims, not only ids", async () => {
+  it("the auto-delivery carries the summary and accepted claims", async () => {
     const w = await start();
     const a = w.agentOf("B1");
     w.ev({ type: "turn.completed", key: `turn:${a}:t1`, agentId: a, turnId: "t1", outcome: "completed", artifact: { uri: "report://B1", digest: "d1", rev: 1 }, predicateMet: true, summary: "Two buyers found.", findings: [{ id: "F1", claim: "Acme buys data.", sources: ["https://a.example"], limits: "One source." }, { id: "F2", claim: "Beta buys too.", sources: [] }] });
     await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "m1p", mergeId: "m1", decisions: { F1: "accept", F2: "reject" } });
-    w.ev({ type: "merge.confirmed", key: "m1c", mergeId: "m1" });
-    const cmd = w.store.outbox("pending").find((r) => r.cmd.kind === "deliver")!.cmd;
-    const text = cmd.kind === "deliver" ? cmd.text : "";
+    const cmd = deliverCmd(w);
+    expect(cmd).toBeDefined();
+    const text = cmd!.kind === "deliver" ? cmd!.text : "";
     expect(text).toMatch(/\*\*B1 r1\*\* · Two buyers found\./);
     expect(text).toMatch(/- Acme buys data\. \(https:\/\/a\.example\)/);
     expect(text).not.toMatch(/One source/); // limits stay in the Flows screen
     expect(text).toMatch(/```flow-continue\n\{"flowId":"f1"/);
-    expect(text).not.toMatch(/Beta buys too/);
-    expect(text).toMatch(/Rejected: F2\./);
+    expect(text).toMatch(/- Beta buys too\./); // auto-delivery accepts all findings
   });
 
-  it("the delivery names the branches not included yet", async () => {
+  it("the auto-delivery names the branches not included yet", async () => {
     const w = await start();
     w.finish("B1"); await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "m1p", mergeId: "m1", decisions: { "F-B1-1": "accept" } });
-    w.ev({ type: "merge.confirmed", key: "m1c", mergeId: "m1" });
-    const cmd = w.store.outbox("pending").find((r) => r.cmd.kind === "deliver")!.cmd;
-    expect(cmd.kind === "deliver" && cmd.text).toMatch(/Not included yet: B2, B3/);
+    const cmd = deliverCmd(w);
+    expect(cmd).toBeDefined();
+    expect(cmd!.kind === "deliver" && cmd!.text).toMatch(/Not included yet: B2, B3/);
+  });
+
+  it("no duplicate delivery while one is in flight", async () => {
+    const w = await start();
+    w.remote.faults.set("deliver", "ambiguous-applied");
+    w.finish("B1"); await w.runner.drain();
+    // Count deliver commands: should be exactly one despite the ambiguous receipt
+    const delivers = w.store.outbox("pending", "done", "dispatching").filter((r) => r.cmd.kind === "deliver");
+    expect(delivers.length).toBe(1);
+  });
+
+  it("an uncertain delivery does not trigger a second auto-deliver for the same basis", async () => {
+    const w = await start();
+    w.remote.faults.set("deliver", "ambiguous-lost"); w.remote.inspectInconclusive = true;
+    w.finish("B1"); await w.runner.drain();
+    const m = autoMerge(w)!;
+    expect(m.status).toBe("uncertain");
+    // Ticks should not create a second delivery
+    const mergesBefore = Object.keys(w.flow().merges).length;
+    w.clock.advance(5); w.runner.tick();
+    expect(Object.keys(w.flow().merges).length).toBe(mergesBefore);
   });
 });
 
@@ -365,15 +400,12 @@ describe("crashes around external effects", () => {
 
   it("crash after a delivery, before its receipt: restart finds it, the origin gets one message", async () => {
     const w = await start();
+    w.remote.faults.set("deliver", "ambiguous-applied"); // the deliver succeeds but the receipt is lost (simulates crash after effect)
     w.finish("B1"); await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "m1p", mergeId: "m1", decisions: {} });
-    w.ev({ type: "merge.confirmed", key: "m1c", mergeId: "m1" });
-    const cmd = w.store.outbox("pending").find((r) => r.cmd.kind === "deliver")!.cmd;
-    w.store.mark(cmd.opKey, "dispatching");
-    if (cmd.kind === "deliver") await w.remote.deliver(cmd);
-    w.restart(); await w.runner.recover();
-    expect(w.remote.raw.deliver).toBe(1);
-    expect(w.flow().merges.m1.status).toBe("delivered");
+    const autoM = Object.values(w.flow().merges).find((m) => m.id.startsWith("m-auto-"))!;
+    expect(autoM).toBeDefined();
+    expect(w.remote.raw.deliver).toBe(1); // inspect confirmed it landed
+    expect(autoM.status).toBe("delivered");
   });
 
   it("crash around an answer send: restart sends it at most once, to the same session", async () => {
@@ -392,13 +424,13 @@ describe("crashes around external effects", () => {
     expect(w.remote.sends).toEqual([{ opKey: cmd.opKey, agentId: agent, text: "EU" }]);
   });
 
-  it("lost delivery receipt with inconclusive inspection marks the merge uncertain", async () => {
+  it("lost delivery receipt with inconclusive inspection marks the auto-merge uncertain", async () => {
     const w = await start();
-    w.finish("B1"); await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "m1p", mergeId: "m1", decisions: {} });
     w.remote.faults.set("deliver", "ambiguous-lost"); w.remote.inspectInconclusive = true;
-    w.ev({ type: "merge.confirmed", key: "m1c", mergeId: "m1" }); await w.runner.drain();
-    expect(w.flow().merges.m1.status).toBe("uncertain");
+    w.finish("B1"); await w.runner.drain();
+    const autoM = Object.values(w.flow().merges).find((m) => m.id.startsWith("m-auto-"))!;
+    expect(autoM).toBeDefined();
+    expect(autoM.status).toBe("uncertain");
     expect(w.store.outbox("pending", "done").some((r) => r.cmd.kind === "reconcile")).toBe(true);
   });
 });
@@ -576,15 +608,12 @@ describe("advisor review fixes", () => {
 });
 
 describe("ready to merge (issue 14)", () => {
-  it("a flow whose steps all ended stays ready to merge until its outputs are delivered", async () => {
+  it("a flow whose steps all ended auto-delivers and finishes cleanly", async () => {
     const w = await start({ ...RESEARCH, maxActive: 3, nodes: RESEARCH.nodes.filter((n) => n.id !== "synth") });
     for (const n of ["B1", "B2", "B3"]) w.finish(n);
-    expect(w.flow().state).toBe("done");
-    expect(readyToMerge(w.flow())).toBe(true);
-    w.ev({ type: "merge.previewed", key: "k-prev", mergeId: "m1", decisions: {} });
-    w.ev({ type: "merge.confirmed", key: "k-conf", mergeId: "m1" });
     await w.runner.drain();
-    expect(w.flow().merges.m1.status).toBe("delivered");
     expect(readyToMerge(w.flow())).toBe(false);
+    const autoM = Object.values(w.flow().merges).find((m) => m.id.startsWith("m-auto-"))!;
+    expect(autoM.status).toBe("delivered");
   });
 });

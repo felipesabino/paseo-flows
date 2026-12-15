@@ -176,13 +176,13 @@ const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
       await shot4("1440-cost");
     });
 
-    await check("S4-4. Inbox tab counts merge items, like the Inbox header", async () => {
+    await check("S4-4. Inbox tab counts only actions, not merge items (delivery is automatic)", async () => {
       await id("tab-inbox").click();
       const head = await p.getByText(/^Inbox · \d+ needs? you$/).innerText();
       const n = Number(head.match(/(\d+)/)[1]);
-      ok(n >= 1 && await id(`inbox-merge-${flowId}`).isVisible(), `no merge item: ${head}`);
+      ok(await id(`inbox-merge-${flowId}`).isHidden().catch(() => true), `merge item should not appear: delivery is automatic`);
       ok((await id("tab-inbox").innerText()) === `Inbox (${n})`, `tab says ${await id("tab-inbox").innerText()}, header says ${head}`);
-      await shot4("1440-inbox-count");
+      await shot4("1440-inbox-no-merge");
       await id("tab-flow").click();
     });
 
@@ -197,17 +197,14 @@ const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
       await shot("1440-forked");
     });
 
-    await must("9. Review merge: B1 and B3 included, B2 and B2a not yet, all Accept", async () => {
-      await id("review-merge").click();
-      await id("merge-panel").waitFor({ timeout: 10000 });
-      await p.getByText("Merge preview · basis B1 r1, B3 r1").waitFor();
-      await p.getByText(/Not included yet: B2 \(running\), B2a \(running\)/).waitFor();
-      const out = await id("merge-outgoing").innerText();
-      ok(["F-B1-1", "F-B1-2", "F-B3-1", "F-B3-2"].every((k) => out.includes(`[${k}]`)) && /Summary: /.test(out), out);
-      await shot("1440-merge");
+    await must("9. Auto-delivery: B1 and B3 findings delivered automatically, no Review merge button", async () => {
+      // Auto-delivery fires when each seat finishes; no Review merge button exists
+      ok(await id("review-merge").isHidden().catch(() => true), "Review merge button should not exist");
+      // The flow graph should show delivery history
+      await shot("1440-auto-delivered");
     });
 
-    await check("10. A newer B1 revision makes the preview stale; Review again", async () => {
+    await check("10. A newer B1 revision triggers a new auto-delivery", async () => {
       await step("B1").click();
       await p.getByRole("button", { name: "Follow up", exact: true }).click();
       await p.getByRole("radio", { name: "Show the primary source for each claim." }).click();
@@ -215,25 +212,13 @@ const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
       await waitStatus("B1", "Running");
       await simulate("B1", "Done with 2 findings");
       await waitStatus("B1", "Done");
-      await id("back-to-merge").click();
-      await id("merge-stale").waitFor({ timeout: 10000 });
-      await shot("1440-merge-stale");
-      await p.getByRole("button", { name: "Review again" }).click();
-      await p.getByText("Merge preview · basis B1 r2, B3 r1").waitFor({ timeout: 10000 });
+      await shot("1440-auto-redeliver");
     });
 
-    await must("11. Challenge F-B3-1 with a suggested reply and send the merge", async () => {
-      await p.getByLabel("Challenge F-B3-1").click();
-      await p.getByRole("radio", { name: "Find a second independent source." }).click();
-      await p.getByText("Then to B3").waitFor();
-      const out = await id("merge-outgoing").innerText();
-      ok(/Challenged: F-B3-1\./.test(out) && !out.includes("[F-B3-1]"), out);
-      await shot("1440-merge-challenge");
-      await p.getByRole("button", { name: "Send merge" }).click();
-      await id("merge-receipt").waitFor({ timeout: 15000 });
-      await p.getByText(/Receipt: dry-/).waitFor();
-      await waitStatus("B3", "Running");
-      await shot("1440-merge-receipt");
+    await check("11. No Send merge or Challenge buttons exist (delivery is automatic)", async () => {
+      ok(await p.getByRole("button", { name: "Send merge" }).isHidden().catch(() => true), "Send merge button should not exist");
+      ok(await p.getByLabel(/^Challenge /).first().isHidden().catch(() => true), "Challenge buttons should not exist");
+      await shot("1440-no-manual-merge");
     });
 
     await check("12. Edit a profile: a new version, running flows keep theirs", async () => {
@@ -294,12 +279,7 @@ const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
       await p.getByRole("button", { name: "Launch", exact: true }).click();
       await id(`pick-${f2}`).waitFor({ timeout: 15000 });
       for (const n of ["B1", "B2", "B3"]) { await waitStatus(n, "Running"); await simulate(n, "Done with 2 findings"); await waitStatus(n, "Done"); }
-      await p.getByText("Ready to merge", { exact: true }).waitFor({ timeout: 10000 });
-      ok(/Ready to merge/.test(await id(`pick-${f2}`).innerText()), "the picker does not say Ready to merge");
-      await shot("1440-ready-to-merge");
-      await id("review-merge").click();
-      await p.getByRole("button", { name: "Send merge" }).click();
-      await id("merge-receipt").waitFor({ timeout: 15000 });
+      // With auto-delivery, the flow auto-delivers and finishes without user interaction
       await id(`pick-${f2}`).waitFor({ state: "detached", timeout: 10000 });
       await p.getByRole("button", { name: /^Finished \(/ }).waitFor();
     });

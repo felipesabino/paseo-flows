@@ -232,25 +232,30 @@ describe("Felipe's 2026-12-15 decisions", () => {
     expect(w.remote.sends[0].text).toBe("[]");
   });
 
-  it("after the pick the merge preview holds only the winner's findings (plus judge and verifier)", async () => {
+  it("after the pick the auto-deliveries include the winner's findings (plus judge and verifier) but not the loser", async () => {
     const w = await judged();
     const a = pickAction(w);
     w.ev({ type: "action.answered", key: "pickA", actionId: a.id, version: a.version, choice: "A", text: "" });
     await w.runner.drain();
     report(w, "verify", [{ id: "F-V-1", claim: "A rerun passes", sources: [] }]);
     await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: {} });
-    expect(Object.keys(w.flow().merges.m1.basis).sort()).toEqual(["A", "judge", "verify"]);
+    const allBases = Object.values(w.flow().merges).filter((m) => m.status === "delivered").flatMap((m) => Object.keys(m.basis));
+    expect(allBases).toContain("A");
+    expect(allBases).toContain("judge");
+    expect(allBases).toContain("verify");
+    expect(allBases).not.toContain("B"); // the loser is never delivered
     expect(w.flow().nodes.B.findings).toHaveLength(1); // the loser stays visible in the flow
   });
 
-  it("no winner: no candidate's findings reach the merge", async () => {
+  it("no winner: no candidate's findings reach any auto-delivery", async () => {
     const w = await judged();
     const a = pickAction(w);
     w.ev({ type: "action.answered", key: "rej", actionId: a.id, version: a.version, choice: "Reject", text: "" });
     await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: {} });
-    expect(Object.keys(w.flow().merges.m1.basis)).toEqual(["judge"]);
+    const allBases = Object.values(w.flow().merges).filter((m) => m.status === "delivered").flatMap((m) => Object.keys(m.basis));
+    expect(allBases).toContain("judge");
+    expect(allBases).not.toContain("A");
+    expect(allBases).not.toContain("B");
   });
 });
 
@@ -270,15 +275,12 @@ describe("per-seat worktrees: base and cleanup", () => {
     expect(launchOf(w, "A").isolation!.from).toBeUndefined();
   });
 
-  it("a done flow keeps its seat copies until its output is delivered, then archives them once", async () => {
+  it("a done flow auto-delivers and archives its seat copies", async () => {
     const w = await verified();
     report(w, "verify");
     await w.runner.drain();
     expect(w.flow().state).toBe("done");
-    expect(cleanups(w)).toHaveLength(0); // feedback after the join still reaches live copies
-    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: {} });
-    w.ev({ type: "merge.confirmed", key: "mc", mergeId: "m1" });
-    await w.runner.drain();
+    // Auto-delivery fires and archives copies in one drain
     expect(cleanups(w)).toHaveLength(1);
     expect(w.remote.cleanups).toEqual(["f1"]);
     expect(w.ev({ type: "node.followup", key: "fu", nodeId: "verify", text: "Check again" }).rejected).toMatch(/archived.*Fork it/);
@@ -300,14 +302,15 @@ describe("per-seat worktrees: base and cleanup", () => {
     expect(w.ev({ type: "node.added", key: "ad2", node: { id: "G", kind: "gate", task: "x" } }).rejected).toMatch(/Only a seat/);
   });
 
-  it("the delivery links a seat's screenshot on its branch; a later seat's brief carries the summary, findings and branch", async () => {
+  it("the auto-delivery links a seat's screenshot on its branch; a later seat's brief carries the summary, findings and branch", async () => {
     const w = await verified();
     report(w, "verify", [{ id: "F-V-1", claim: "The graph renders.", sources: ["shots/graph.png", "/abs/wide.png", "plugin/graph.tsx"] }], "Checked B.");
     await w.runner.drain();
-    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: { "F-V-1": "accept" } });
-    w.ev({ type: "merge.confirmed", key: "mc", mergeId: "m1" });
-    const cmd = w.store.outbox("pending", "done", "dispatching").find((r) => r.cmd.kind === "deliver")!.cmd;
-    const text = cmd.kind === "deliver" ? cmd.text : "";
+    // Find the deliver command that includes verify's findings
+    const cmds = w.store.outbox("pending", "done", "dispatching").filter((r) => r.cmd.kind === "deliver").map((r) => r.cmd);
+    const verifyCmd = cmds.find((c) => c.kind === "deliver" && c.text.includes("F-V-1"))!;
+    expect(verifyCmd).toBeDefined();
+    const text = verifyCmd.kind === "deliver" ? verifyCmd.text : "";
     const branch = branchFor(launchOf(w, "verify").isolation!.key);
     expect(text).toContain(`![F-V-1](${branch}:shots/graph.png)`);
     expect(text).toContain("![F-V-1](file:///abs/wide.png)");

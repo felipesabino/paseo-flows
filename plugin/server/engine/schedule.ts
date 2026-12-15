@@ -1,12 +1,12 @@
 // Scheduling: settle blocked steps in topological order, then fill free model slots.
-import type { Attempt, Command, Flow, Node } from "../../shared/domain";
+import type { Attempt, Command, Flow, MergeDecision, Node } from "../../shared/domain";
 import { holdsSlot, TERMINAL } from "../../shared/domain";
 import { lastAgent, openAction, setStatus } from "./nodes";
 import { gateOptions } from "./gates";
 import { blinded, hideModel, isCandidateGate, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf, seatBranches, SHIP_SCRIPT } from "../../shared/templates";
 import { dueChecks, startWait } from "./waits";
 import { refreshGates, releaseHold } from "./stops";
-import { readyToMerge, seatBranch } from "../../shared/delivery";
+import { composeDelivery, mergeBasis, readyToMerge, seatBranch } from "../../shared/delivery";
 
 export function needsMet(f: Flow, n: Node): "met" | "blocked" | "dead" {
   let met = true;
@@ -41,11 +41,33 @@ export function schedule(f: Flow, now: number, out: Command[]) {
   if (f.state === "running") dispatch(f, out);
   dueChecks(f, now, out); // a new wait is checked at once, not at the next tick
   refreshGates(f);
+  autoDeliver(f, out);
   if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) {
     f.state = "done";
     if (shipAutoDelete(f, out)) { /* cleanup and branch deletion handled */ }
     else if (!readyToMerge(f)) cleanup(f, out);
   }
+}
+
+/** Deliver findings to the origin chat as soon as a seat produces output, with no human review step. All findings are accepted. */
+function autoDeliver(f: Flow, out: Command[]) {
+  if (f.state === "cancelled") return;
+  const basis = mergeBasis(f);
+  if (!Object.keys(basis).length) return;
+  // Don't send while another delivery is in flight or uncertain.
+  if (Object.values(f.merges).some((m) => m.status === "sending" || m.status === "uncertain")) return;
+  // Don't retry a failed delivery for the same basis (a new seat output changes the basis and allows a fresh try).
+  const sameBasis = (a: Record<string, number>, b: Record<string, number>) => { const ka = Object.keys(a); return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]); };
+  if (Object.values(f.merges).some((m) => m.status === "failed" && sameBasis(m.basis, basis))) return;
+  // Stale any existing previews.
+  for (const m of Object.values(f.merges)) if (m.status === "preview") m.status = "stale";
+  const mergeId = `m-auto-${Object.keys(f.merges).length + 1}`;
+  const findings = Object.keys(basis).flatMap((s) => (f.nodes[s].findings ?? []).map((x) => x.id));
+  const decisions: Record<string, MergeDecision> = Object.fromEntries(findings.map((id) => [id, "accept" as const]));
+  f.merges[mergeId] = { id: mergeId, basis, decisions, status: "sending", tries: 1 };
+  const m = f.merges[mergeId];
+  m.opKey = `${f.id}:${mergeId}:deliver:${m.tries}`;
+  out.push({ kind: "deliver", opKey: m.opKey, flowId: f.id, mergeId, agentId: f.origin.agentId, text: composeDelivery(f, basis, decisions) });
 }
 
 /** Archive the seat copies once the flow's output is delivered, or on cancel (committed work stays on their branches). Until

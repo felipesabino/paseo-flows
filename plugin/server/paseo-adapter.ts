@@ -10,7 +10,7 @@ import { runScript } from "./scripts";
 import { blindDiffSection } from "./blind-diff";
 import { branchFor, hideModel } from "../shared/templates";
 import { deleteSeatBranches } from "./seat-branches";
-import { keepPictures } from "./pictures";
+import { keepPictures, type Picture } from "./pictures";
 import { preapprovedFor, seatMode } from "../shared/modes";
 
 /** A stable UUID per operation, so a send can be found in the timeline after a lost receipt. */
@@ -115,8 +115,8 @@ export class PaseoAdapter implements Adapter {
   }
 
   async deliver(cmd: Extract<Command, { kind: "deliver" }>) {
-    const text = this.media ? await keepPictures(cmd.text, cmd.flowId, this.media, this.origin(cmd.flowId)?.cwd) : cmd.text;
-    await this.post(cmd.agentId, text, cmd.opKey);
+    const { text, images } = this.media ? await keepPictures(cmd.text, cmd.flowId, this.media, this.origin(cmd.flowId)?.cwd) : { text: cmd.text, images: [] };
+    await this.post(cmd.agentId, text, cmd.opKey, images);
     return { receipt: messageIdFor(cmd.opKey) };
   }
 
@@ -156,9 +156,9 @@ export class PaseoAdapter implements Adapter {
     return { found: false };
   }
 
-  private async post(agentId: string, text: string, opKey: string) {
+  private async post(agentId: string, text: string, opKey: string, images: Picture[] = []) {
     try {
-      await this.paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "queue", messageId: messageIdFor(opKey) });
+      await this.paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "queue", messageId: messageIdFor(opKey), ...(images.length ? { images } : {}) });
     } catch (e) {
       throw definite(e) ? new DefiniteFailure(String(e instanceof Error ? e.message : e)) : e;
     }

@@ -244,6 +244,10 @@ export class FlowsRuntime {
   applyContinue(agentId: string, turnId: string, c: Continue): string[] {
     const f = this.store.state.flows[c.flowId];
     if (!f || f.origin.agentId !== agentId) return [`${c.flowId} is not a flow this chat started.`];
+    // Each new seat is a launch: refuse the block up front, or the flow would stall on "Launch budget used" with no word to the chat.
+    const unlaunched = Object.values(f.nodes).filter((n) => n.spec.kind === "seat" && !n.attempts.length && !["cancelled", "failed", "skipped"].includes(n.status)).length;
+    const want = c.steps.filter((s) => s.type !== "followup").length;
+    if (f.budget.launchesUsed + unlaunched + want > f.budget.launches) return [`The flow has ${f.budget.launches - f.budget.launchesUsed - unlaunched} launches left and the block adds ${want} seats. Use follow-ups, fewer seats, or start a new flow.`];
     return c.steps.flatMap((s, i) => {
       const key = `continue:${agentId}:${turnId}:${i}`;
       // A fork without a profile keeps the profile of the step it forks.

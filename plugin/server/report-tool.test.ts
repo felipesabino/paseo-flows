@@ -122,6 +122,14 @@ describe("flow-continue from the origin chat", () => {
     await rt!.onTurn(paseo, { id: "origin" }, "o2", { kind: "completed" });
     expect(sent.at(-1)).toMatchObject({ id: "origin" });
     expect(sent.at(-1)!.text).toMatch(/Step 1 \(followup\): Unknown step NOPE/);
+    const many = Array.from({ length: 8 }, (_, i) => ({ type: "fork", node: { id: `K${i}`, kind: "seat", task: "x", forkOf: "B1" } }));
+    text.origin = block({ flowId, steps: many });
+    const n = sent.length;
+    await rt!.onTurn(paseo, { id: "origin" }, "o4", { kind: "completed" }); // 3 used + 8 = 11 of 12
+    expect(sent.length).toBe(n);
+    text.origin = block({ flowId, steps: many.slice(0, 2).map((m, i) => ({ ...m, node: { ...m.node, id: `L${i}` } })) });
+    await rt!.onTurn(paseo, { id: "origin" }, "o5", { kind: "completed" });
+    expect(sent.at(-1)!.text).toMatch(/1 launches left and the block adds 2 seats/);
     const before = sent.length;
     text.other = block({ flowId, steps: [{ type: "followup", node: "B1", text: "x" }] });
     await rt!.onTurn(paseo, { id: "other" }, "o3", { kind: "completed" });

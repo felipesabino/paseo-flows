@@ -16,7 +16,8 @@ describe("keepPictures", () => {
     const abs = join(repo, "abs.png"); writeFileSync(abs, "PNG2");
     const media = mkdtempSync(join(tmpdir(), "media-"));
     const text = `a\n![F1](flows/f1/D1-1:shot.png)\n![F2](file://${abs})\n![F3](flows/f1/D1-1:gone.png)\n![F4](https://x.example/p.png)`;
-    const r = await keepPictures(text, "f1", media, repo);
+    const { text: r, images } = await keepPictures(text, "f1", media, repo);
+    expect(images.map((i) => [Buffer.from(i.data, "base64").toString(), i.mimeType])).toEqual([["PNG1", "image/png"], ["PNG2", "image/png"]]);
     const links = [...r.matchAll(/\(file:\/\/([^)]+)\)/g)].map((m) => m[1]);
     expect(links).toHaveLength(2);
     expect(links.every((p) => p.startsWith(join(media, "f1")) && existsSync(p))).toBe(true);

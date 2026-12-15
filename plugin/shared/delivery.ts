@@ -1,4 +1,5 @@
-// The text a merge sends to the origin chat. Shared so the merge preview shows exactly what the engine sends.
+// The text a merge sends to the origin chat. Shared so the merge preview shows what the engine sends; the adapter only swaps
+// each picture's branch path for a kept copy and attaches it (server/pictures.ts).
 // The origin has no other record of the work, so the text carries summaries and accepted claims, not only ids.
 import type { Flow } from "./domain";
 import { branchFor, ISOLATED_ACCESS, selectionOf } from "./templates";
@@ -25,13 +26,16 @@ export const seatBranch = (f: Flow, id: string) => {
 };
 
 /** How the origin chat sends work back into the flow instead of doing it itself. Parsed by parseContinue (shared/report.ts). */
-export const continueHint = (f: Flow) => [
-  `To change or extend this work, do not edit it here: end your reply with one flow-continue block and Flows runs it in the same flow (${f.id}).`,
-  "```flow-continue",
-  `{"flowId":"${f.id}","steps":[{"type":"fork","node":{"id":"D1b","kind":"seat","task":"<the change>","forkOf":"D1"}},{"type":"add","node":{"id":"V2","kind":"seat","profile":"verifier","task":"<check D1b>","needs":["D1b"]}}]}`,
-  "```",
-  'A fork starts from the forked step\'s branch; an added seat starts from the one isolated step it needs. {"type":"followup","node":"D1","text":"..."} reaches the same session while its copy is live.',
-].join("\n");
+export const continueHint = (f: Flow) => {
+  const seat = Object.values(f.nodes).find((n) => n.spec.kind === "seat")?.spec.id ?? "S1";
+  return [
+    `To change or extend this work, do not edit it here: end your reply with one flow-continue block and Flows runs it in the same flow (${f.id}).`,
+    "```flow-continue",
+    `{"flowId":"${f.id}","steps":[{"type":"fork","node":{"id":"${seat}b","kind":"seat","task":"<the change>","forkOf":"${seat}"}},{"type":"add","node":{"id":"${seat}c","kind":"seat","profile":"<profile>","task":"<check ${seat}b>","needs":["${seat}b"]}}]}`,
+    "```",
+    `A fork starts from the forked step's branch; an added seat starts from the one isolated step it needs. {"type":"followup","node":"${seat}","text":"..."} reaches the same session while its copy is live. Show attached pictures to the user.`,
+  ].join("\n");
+};
 
 /** The digest a merge sends to the origin chat: one block per seat, accepted claims, pictures, then how to continue.
  *  File sources and limits stay in the Flows screen; web sources stay, since the origin has no other record of them. */

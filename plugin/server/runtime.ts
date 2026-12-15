@@ -121,7 +121,7 @@ export class FlowsRuntime {
     if (this.dry) return this.devSeed({ ...input, agentId: input.agentId ?? "" }, goal, template);
     const id = `draft-${randomUUID().slice(0, 8)}`;
     const contract = planContract(goal, latestProfiles(this.store.profiles()).filter(isEnabled));
-    const agentId = input.agentId ?? (await this.paseo!.workspaces.ref(input.workspaceId).agents.create({ config: { provider: "claude" }, title: "Flow planner", idempotencyKey: `${id}/planner` })).id;
+    const agentId = input.agentId ?? (await this.paseo!.workspaces.ref(input.workspaceId).agents.create({ config: { provider: await this.plannerModel() }, title: "Flow planner", idempotencyKey: `${id}/planner` })).id;
     const origin = { ...input, agentId };
     const cwd = await workspaceDir(this.paseo!, origin.workspaceId, origin.agentId);
     // The draft is saved before the contract is sent, so the planner's first turn finds it.
@@ -129,6 +129,14 @@ export class FlowsRuntime {
     await this.paseo!.agents.ref(agentId).send(contract, { activeTurnBehavior: "queue" });
     this.changed();
     return { draftId: id };
+  }
+
+  /** The daemon wants "provider/model": Claude's default model, else its first selectable one. */
+  private async plannerModel() {
+    const models = ((await this.paseo!.providers.listModels("claude" as never)).models ?? []).filter((m) => m.isSelectable !== false);
+    const m = models.find((x) => (x as { isDefault?: boolean }).isDefault) ?? models[0];
+    if (!m) throw new Error("/flow-new needs the Claude provider, and it lists no model.");
+    return `claude/${m.id}`;
   }
 
   /** A script in the origin workspace, checked (dry run: a stand-in, never read). */

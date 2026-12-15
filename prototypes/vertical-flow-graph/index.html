@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Paseo Flows — Vertical Flow Graph Prototype</title>
+<style>
+  :root {
+    --surface0: #16171b;
+    --surface1: #22242a;
+    --surface2: #2b2e36;
+    --border: #363944;
+    --foreground: #eceef2;
+    --foreground-muted: #9398a6;
+    --accent: #6ea8fe;
+    --accent-fg: #0f172a;
+    --status-success: #4ade80;
+    --status-warning: #facc15;
+    --status-danger: #f87171;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--surface0);
+    color: var(--foreground);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .screen {
+    min-height: 100vh;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface1);
+    color: var(--foreground);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .btn.small { padding: 4px 9px; font-size: 12px; }
+  .btn.selected { border-color: var(--accent); background: var(--surface2); }
+  .btn.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface1);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .muted { color: var(--foreground-muted); }
+  .sm { font-size: 12px; }
+  .bold { font-weight: 600; }
+
+  .flow-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .split {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .split.compact { flex-direction: column; }
+  .graph-pane {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 360px;
+    border: 1px solid rgba(54, 57, 68, 0.55);
+    border-radius: 10px;
+    background: #1a1c22;
+    padding: 8px;
+  }
+  .split.compact .graph-pane { width: 100%; }
+  .inspector-pane {
+    width: 360px;
+    flex: 0 0 360px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .split.compact .inspector-pane { width: 100%; flex: 0 0 auto; }
+
+  /* Horizontal scroll wrapper only when graph exceeds panel */
+  .graph-scroll {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: visible;
+  }
+  .graph-fit {
+    width: 100%;
+    overflow: visible;
+    display: flex;
+    justify-content: center;
+  }
+  .graph-canvas {
+    position: relative;
+    margin: 8px;
+    flex: 0 0 auto;
+  }
+
+  /* Compact graph StepCard (~240x60, 132-240 responsive) */
+  .step-card {
+    position: absolute;
+    padding: 5px 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface1);
+    color: var(--foreground);
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    font-family: inherit;
+  }
+  .step-card.selected,
+  .step-card:focus-visible {
+    border: 2px solid var(--accent);
+    outline: none;
+  }
+  .step-card.dim { opacity: 0.35; }
+  .step-card-l1 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    line-height: 16px;
+  }
+  .step-status {
+    font-size: 11px;
+    font-weight: 600;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .step-title {
+    font-size: 12px;
+    font-weight: 600;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .step-l2 {
+    font-size: 12px;
+    line-height: 14px;
+    color: var(--foreground-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .step-l3 {
+    font-size: 11px;
+    line-height: 13px;
+    color: var(--foreground-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Compact StepList card (unchanged: keeps usage + wait line) */
+  .list-item { margin-bottom: 8px; }
+  .list-card {
+    width: 100%;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface1);
+    color: var(--foreground);
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .list-card.selected,
+  .list-card:focus-visible {
+    border: 2px solid var(--accent);
+    outline: none;
+  }
+  .list-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  /* Plain-View right-angle edge primitives (mirrors React Native View styling) */
+  .edges-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.65;
+  }
+  .edge-seg {
+    position: absolute;
+    pointer-events: none;
+    background: var(--foreground-muted);
+  }
+  .edge-dash-row {
+    position: absolute;
+    pointer-events: none;
+    display: flex;
+    flex-direction: row;
+    gap: 4px;
+  }
+  .edge-dash-col {
+    position: absolute;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .edge-dash-h { width: 5px; height: 2px; background: var(--foreground-muted); flex: 0 0 auto; }
+  .edge-dash-v { width: 2px; height: 5px; background: var(--foreground-muted); flex: 0 0 auto; }
+  .arrow-down {
+    position: absolute;
+    pointer-events: none;
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid var(--foreground-muted);
+  }
+  .arrow-right {
+    position: absolute;
+    pointer-events: none;
+    width: 0;
+    height: 0;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 5px solid var(--foreground-muted);
+  }
+  .history-label {
+    position: absolute;
+    pointer-events: none;
+    font-size: 10px;
+    line-height: 12px;
+    color: var(--foreground-muted);
+    background: #1a1c22;
+    padding: 0 3px;
+    white-space: nowrap;
+  }
+
+  .meta-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--foreground-muted);
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+  }
+</style>
+</head>
+<body>
+<div class="screen" id="app">
+  <div class="row">
+    <button class="btn selected" role="tab" aria-selected="true">Flow</button>
+    <button class="btn" role="tab" aria-selected="false">Inbox (1)</button>
+    <button class="btn" role="tab" aria-selected="false">Profiles</button>
+  </div>
+
+  <div class="card">
+    <div class="flow-bar">
+      <div>
+        <div class="bold" id="flow-goal">Find buyers of French data</div>
+        <div class="sm muted" id="flow-meta">flow-demo1 · plan r2 · origin ag-origin · done when: Merged shortlist with citations</div>
+        <div class="sm muted">Flow usage: 1200 input · 800 cache read · 300 output tokens over 1 turn · Cost not reported by provider</div>
+      </div>
+      <div class="row">
+        <span class="bold" style="color: var(--accent)">Flow running</span>
+        <span class="sm">Models 2/3</span>
+        <button class="btn small">Pause</button>
+        <button class="btn small">Cancel flow</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="row" id="toolbar">
+    <button class="btn small selected" id="btn-graph" role="tab" aria-selected="true">Graph</button>
+    <button class="btn small" id="btn-list" role="tab" aria-selected="false">List</button>
+    <button class="btn small" id="btn-needs" aria-selected="false">Needs you (1)</button>
+    <span style="flex: 1"></span>
+    <span class="sm muted">Panel preview:</span>
+    <button class="btn small selected" data-panel="auto">Auto</button>
+    <button class="btn small" data-panel="520">Narrow (520px)</button>
+    <button class="btn small" data-panel="360">Tight (360px)</button>
+  </div>
+
+  <div class="split" id="split">
+    <div class="graph-pane" id="graph-pane">
+      <div class="meta-bar" id="debug-meta"></div>
+      <div id="graph-host"></div>
+    </div>
+    <div class="inspector-pane" id="inspector-pane"></div>
+  </div>
+</div>
+
+<script>
+// Exact layout constants & pure top-down algorithm matching plugin/client/graph-layout.ts
+const W_MIN = 132;
+const W_MAX = 240;
+const H = 60;
+const GX = 20;
+const FORK_GX = 56;
+const GY = 36;
+
+const STATUS_LABEL = {
+  blocked: "Blocked",
+  ready: "Ready",
+  launching: "Launching",
+  running: "Running",
+  needs_input: "Needs you",
+  waiting: "Waiting",
+  unknown: "Unknown",
+  done: "Done",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+function statusTone(s) {
+  if (s === "done") return "var(--status-success)";
+  if (s === "needs_input" || s === "unknown") return "var(--status-warning)";
+  if (s === "failed") return "var(--status-danger)";
+  if (s === "running" || s === "launching") return "var(--accent)";
+  return "var(--foreground-muted)";
+}
+
+const DEMO_FLOW = {
+  id: "flow-demo1",
+  order: ["S0", "B1", "B2", "B2a", "B3", "J1", "W1"],
+  plan: {
+    goal: "Find buyers of French data",
+    done: "Merged shortlist with citations",
+    nodes: [
+      { id: "S0", kind: "seat", profile: "lead", task: "Scope buyer segments", needs: [] },
+      { id: "B1", kind: "seat", profile: "buyer", task: "Public sector portals", needs: ["S0"] },
+      { id: "B2", kind: "seat", profile: "analyst", task: "Enterprise telco leads", needs: ["S0"] },
+      { id: "B2a", kind: "seat", profile: "buyer", task: "Verify DACH overlap", needs: [], forkOf: "B2" },
+      { id: "B3", kind: "seat", profile: "buyer", task: "Fintech compliance check", needs: ["S0"] },
+      { id: "J1", kind: "join", task: "All branches report", needs: ["B1", "B2", "B3"] },
+      { id: "W1", kind: "adapter", adapter: { script: "wait-ci", args: [] }, task: "Wait for CI verification", needs: ["J1"] },
+    ],
+  },
+  profiles: {
+    lead: { id: "lead", provider: "claude", model: "sonnet-5-5" },
+    buyer: { id: "buyer", provider: "codex", model: "gpt-6-luna" },
+    analyst: { id: "analyst", provider: "claude", model: "haiku-5-5" },
+  },
+  nodes: {
+    S0: { spec: { id: "S0", kind: "seat", profile: "lead", task: "Scope buyer segments", needs: [] }, status: "done", outputRev: 1, findings: [{ id: "F-S0-1" }], usage: { turns: 1, input: 800, cacheRead: 400, output: 190 } },
+    B1: { spec: { id: "B1", kind: "seat", profile: "buyer", task: "Public sector portals", needs: ["S0"] }, status: "done", outputRev: 1, findings: [{ id: "F-B1-1" }, { id: "F-B1-2" }], usage: { turns: 1, input: 1200, cacheRead: 800, output: 300 } },
+    B2: { spec: { id: "B2", kind: "seat", profile: "analyst", task: "Enterprise telco leads", needs: ["S0"] }, status: "running", reason: "Searching procurement feeds" },
+    B2a: { spec: { id: "B2a", kind: "seat", profile: "buyer", task: "Verify DACH overlap", needs: [], forkOf: "B2" }, status: "running", reason: "Forked from B2 r1" },
+    B3: { spec: { id: "B3", kind: "seat", profile: "buyer", task: "Fintech compliance check", needs: ["S0"] }, status: "needs_input", reason: "Confirm CNIL scope before outreach" },
+    J1: { spec: { id: "J1", kind: "join", task: "All branches report", needs: ["B1", "B2", "B3"] }, status: "blocked" },
+    W1: { spec: { id: "W1", kind: "adapter", adapter: { script: "wait-ci", args: [] }, task: "Wait for CI verification", needs: ["J1"] }, status: "waiting", waitLine: "exit 75 · next check 16:04" },
+  },
+};
+
+function providerOf(f, n) {
+  if (n.spec.kind !== "seat") {
+    return n.spec.kind === "gate" ? "You decide" : n.spec.kind === "join" ? "Join" : n.spec.adapter ? `Script ${n.spec.adapter.script}` : "Adapter";
+  }
+  const p = f.profiles[n.spec.profile];
+  return p ? `${p.id} · ${p.provider}${p.model ? ` ${p.model}` : ""}` : (n.spec.profile || "");
+}
+
+function reasonOf(f, n) {
+  if (n.reason) return n.reason;
+  if (n.spec.kind === "join") {
+    const done = n.spec.needs.filter((d) => f.nodes[d]?.status === "done").length;
+    return `${done} of ${n.spec.needs.length} in`;
+  }
+  if (n.status === "done" && n.outputRev) {
+    return `Output r${n.outputRev} · ${n.findings?.length ?? 0} findings`;
+  }
+  return "";
+}
+
+function buildRows(f) {
+  const ids = f.plan.nodes.map((n) => n.id);
+  const spec = (id) => f.nodes[id].spec;
+  const besideSource = (id) => !spec(id).needs.length && !!spec(id).forkOf && !!f.nodes[spec(id).forkOf];
+  const parents = (id) => [...spec(id).needs, ...(spec(id).forkOf ? [spec(id).forkOf] : [])].filter((p) => f.nodes[p]);
+  const depth = {};
+  const d = (id) => (depth[id] ??= besideSource(id) ? d(spec(id).forkOf) : parents(id).length ? 1 + Math.max(...parents(id).map(d)) : 0);
+  ids.forEach(d);
+  const rows = [];
+  const place = (id) => {
+    (rows[depth[id]] ??= []).push(id);
+    for (const c of ids) if (besideSource(c) && spec(c).forkOf === id) place(c);
+  };
+  ids.filter((id) => !besideSource(id)).forEach(place);
+  return { ids, spec, besideSource, rows };
+}
+
+function rowGaps(r, spec, besideSource) {
+  let gaps = 0;
+  for (let i = 1; i < r.length; i++) {
+    gaps += besideSource(r[i]) && spec(r[i]).forkOf === r[i - 1] ? FORK_GX : GX;
+  }
+  return gaps;
+}
+
+function fitNodeWidth(f, panelWidth) {
+  if (!panelWidth || panelWidth <= 0) return W_MAX;
+  const { spec, besideSource, rows } = buildRows(f);
+  let best = W_MAX;
+  for (const r of rows) {
+    if (!r || !r.length) continue;
+    const gaps = rowGaps(r, spec, besideSource);
+    const fit = Math.floor((panelWidth - gaps) / r.length);
+    if (fit < best) best = fit;
+  }
+  return Math.max(W_MIN, Math.min(W_MAX, best));
+}
+
+function layout(f, w = W_MAX) {
+  const { ids, spec, besideSource, rows } = buildRows(f);
+  const rowOffsets = rows.map((r) => {
+    const offs = [];
+    let x = 0;
+    for (let i = 0; i < r.length; i++) {
+      if (i > 0) x += w + (besideSource(r[i]) && spec(r[i]).forkOf === r[i - 1] ? FORK_GX : GX);
+      offs.push(x);
+    }
+    return offs;
+  });
+  const rowWidths = rows.map((r, ri) => (r.length ? rowOffsets[ri][r.length - 1] + w : 0));
+  const width = Math.max(0, ...rowWidths);
+  const pos = {};
+  rows.forEach((r, ri) => {
+    const startX = (width - rowWidths[ri]) / 2;
+    const y = ri * (H + GY);
+    r.forEach((id, ci) => {
+      pos[id] = { x: startX + rowOffsets[ri][ci], y };
+    });
+  });
+  const edges = ids.flatMap((id) => [
+    ...spec(id).needs.filter((p) => pos[p]).map((from) => ({
+      from,
+      to: id,
+      fork: false,
+      a: { x: pos[from].x + w / 2, y: pos[from].y + H },
+      b: { x: pos[id].x + w / 2, y: pos[id].y },
+    })),
+    ...(spec(id).forkOf && pos[spec(id).forkOf]
+      ? [
+          besideSource(id)
+            ? {
+                from: spec(id).forkOf,
+                to: id,
+                fork: true,
+                a: { x: pos[spec(id).forkOf].x + w, y: pos[spec(id).forkOf].y + H / 2 },
+                b: { x: pos[id].x, y: pos[id].y + H / 2 },
+              }
+            : {
+                from: spec(id).forkOf,
+                to: id,
+                fork: true,
+                a: { x: pos[spec(id).forkOf].x + w / 2, y: pos[spec(id).forkOf].y + H },
+                b: { x: pos[id].x + w / 2, y: pos[id].y },
+              },
+        ]
+      : []),
+  ]);
+  const height = rows.length ? rows.length * (H + GY) - GY : 0;
+  return { pos, edges, width, height };
+}
+
+const state = {
+  view: "graph",
+  needsOnly: false,
+  selected: "B2",
+  panelOverride: "auto",
+};
+
+function makeEl(tag, cls, style) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (style) Object.assign(el.style, style);
+  return el;
+}
+
+function renderDashLine(parent, x, y, len, vertical) {
+  const count = Math.max(1, Math.floor(len / 9));
+  const wrap = makeEl("div", vertical ? "edge-dash-col" : "edge-dash-row", {
+    left: (vertical ? x - 1 : x) + "px",
+    top: (vertical ? y : y - 1) + "px",
+    width: (vertical ? 2 : len) + "px",
+    height: (vertical ? len : 2) + "px",
+  });
+  for (let i = 0; i < count; i++) {
+    wrap.appendChild(makeEl("div", vertical ? "edge-dash-v" : "edge-dash-h"));
+  }
+  parent.appendChild(wrap);
+}
+
+function renderEdge(parent, e) {
+  const { a, b, fork } = e;
+  const stroke = 2;
+  const ah = 5;
+  if (fork && a.y === b.y) {
+    // Horizontal dashed history edge
+    const len = Math.max(4, b.x - a.x - ah);
+    renderDashLine(parent, a.x, a.y, len, false);
+    parent.appendChild(makeEl("div", "arrow-right", { left: (b.x - ah) + "px", top: (b.y - 4) + "px" }));
+    const lbl = makeEl("div", "history-label", { left: ((a.x + b.x) / 2 - 20) + "px", top: (a.y - 16) + "px" });
+    lbl.textContent = "history";
+    parent.appendChild(lbl);
+    return;
+  }
+
+  const midY = b.y - Math.round(GY / 2);
+  if (!fork) {
+    if (Math.abs(a.x - b.x) < 0.5) {
+      parent.appendChild(makeEl("div", "edge-seg", {
+        left: (a.x - stroke / 2) + "px",
+        top: a.y + "px",
+        width: stroke + "px",
+        height: Math.max(0, b.y - a.y - ah) + "px",
+      }));
+    } else {
+      parent.appendChild(makeEl("div", "edge-seg", {
+        left: (a.x - stroke / 2) + "px",
+        top: a.y + "px",
+        width: stroke + "px",
+        height: Math.max(0, midY - a.y + stroke / 2) + "px",
+      }));
+      parent.appendChild(makeEl("div", "edge-seg", {
+        left: (Math.min(a.x, b.x) - stroke / 2) + "px",
+        top: (midY - stroke / 2) + "px",
+        width: (Math.abs(b.x - a.x) + stroke) + "px",
+        height: stroke + "px",
+      }));
+      parent.appendChild(makeEl("div", "edge-seg", {
+        left: (b.x - stroke / 2) + "px",
+        top: (midY - stroke / 2) + "px",
+        width: stroke + "px",
+        height: Math.max(0, b.y - midY - ah + stroke / 2) + "px",
+      }));
+    }
+    parent.appendChild(makeEl("div", "arrow-down", { left: (b.x - 4) + "px", top: (b.y - ah) + "px" }));
+  } else {
+    if (Math.abs(a.x - b.x) < 0.5) {
+      renderDashLine(parent, a.x, a.y, Math.max(0, b.y - a.y - ah), true);
+    } else {
+      renderDashLine(parent, a.x, a.y, Math.max(0, midY - a.y), true);
+      renderDashLine(parent, Math.min(a.x, b.x), midY, Math.abs(b.x - a.x), false);
+      renderDashLine(parent, b.x, midY, Math.max(0, b.y - midY - ah), true);
+    }
+    parent.appendChild(makeEl("div", "arrow-down", { left: (b.x - 4) + "px", top: (b.y - ah) + "px" }));
+    const lbl = makeEl("div", "history-label", { left: ((a.x + b.x) / 2 - 20) + "px", top: (midY - 14) + "px" });
+    lbl.textContent = "history";
+    parent.appendChild(lbl);
+  }
+}
+
+function renderInspector() {
+  const host = document.getElementById("inspector-pane");
+  host.innerHTML = "";
+  const id = state.selected;
+  if (!id || !DEMO_FLOW.nodes[id]) {
+    const p = makeEl("div", "card muted");
+    p.textContent = "Select a step to see its status, attempts and findings.";
+    host.appendChild(p);
+    return;
+  }
+  const n = DEMO_FLOW.nodes[id];
+  const card = makeEl("div", "card");
+  card.setAttribute("data-testid", "inspector");
+  card.innerHTML = `
+    <div class="row" style="justify-content: space-between">
+      <span class="bold">${id} · ${n.spec.task}</span>
+      <span class="sm bold" style="color:${statusTone(n.status)}">${STATUS_LABEL[n.status]}</span>
+    </div>
+    <div class="sm muted">${providerOf(DEMO_FLOW, n)}</div>
+    <div class="sm">${n.waitLine || reasonOf(DEMO_FLOW, n) || "No extra details yet."}</div>
+    ${n.usage ? `<div class="sm muted">Usage: ${n.usage.input} input · ${n.usage.cacheRead} cache read · ${n.usage.output} output tokens over ${n.usage.turns} turn</div>` : ""}
+    ${n.spec.forkOf ? `<div class="sm muted">Forked from ${n.spec.forkOf} (history only — does not block)</div>` : ""}
+  `;
+  host.appendChild(card);
+}
+
+function render() {
+  const pane = document.getElementById("graph-pane");
+  const host = document.getElementById("graph-host");
+  const meta = document.getElementById("debug-meta");
+  const split = document.getElementById("split");
+
+  if (state.panelOverride === "auto") {
+    pane.style.width = "";
+    pane.style.flex = "1 1 auto";
+  } else {
+    pane.style.flex = `0 0 ${state.panelOverride}px`;
+    pane.style.width = `${state.panelOverride}px`;
+  }
+
+  document.getElementById("btn-graph").classList.toggle("selected", state.view === "graph");
+  document.getElementById("btn-graph").setAttribute("aria-selected", String(state.view === "graph"));
+  document.getElementById("btn-list").classList.toggle("selected", state.view === "list");
+  document.getElementById("btn-list").setAttribute("aria-selected", String(state.view === "list"));
+  document.getElementById("btn-needs").classList.toggle("selected", state.needsOnly);
+  document.getElementById("btn-needs").setAttribute("aria-selected", String(state.needsOnly));
+  document.querySelectorAll("[data-panel]").forEach((b) => {
+    b.classList.toggle("selected", b.dataset.panel === state.panelOverride);
+  });
+
+  host.innerHTML = "";
+  const panelW = Math.round(pane.clientWidth - 16); // inner width excluding 8px padding each side
+
+  if (state.view === "list") {
+    meta.textContent = `List mode (compact) · usage line preserved`;
+    const listWrap = makeEl("div", "");
+    listWrap.setAttribute("data-testid", "step-list");
+    const hdr = makeEl("div", "sm muted", { marginBottom: "6px" });
+    hdr.textContent = "Steps in dependency order";
+    listWrap.appendChild(hdr);
+    const ids = DEMO_FLOW.order.filter((id) => !state.needsOnly || DEMO_FLOW.nodes[id].status === "needs_input");
+    for (const id of ids) {
+      const n = DEMO_FLOW.nodes[id];
+      const item = makeEl("div", "list-item");
+      if (n.spec.forkOf) {
+        const fnote = makeEl("div", "sm muted");
+        fnote.textContent = `Forked from ${n.spec.forkOf} (history only)`;
+        item.appendChild(fnote);
+      }
+      if (n.spec.needs.length) {
+        const anote = makeEl("div", "sm muted");
+        anote.textContent = `After ${n.spec.needs.join(", ")}`;
+        item.appendChild(anote);
+      }
+      const btn = makeEl("button", "list-card" + (state.selected === id ? " selected" : ""));
+      btn.setAttribute("data-testid", `step-${id}`);
+      btn.setAttribute("aria-label", `${id} · ${n.spec.task}, ${STATUS_LABEL[n.status]}`);
+      btn.setAttribute("aria-selected", String(state.selected === id));
+      btn.innerHTML = `
+        <div class="list-top">
+          <span class="sm bold" style="color:${statusTone(n.status)}">${STATUS_LABEL[n.status]}</span>
+          <span class="sm muted">${providerOf(DEMO_FLOW, n)}</span>
+        </div>
+        <div class="bold">${id} · ${n.spec.task}</div>
+        <div class="sm muted">${reasonOf(DEMO_FLOW, n) || "&nbsp;"}</div>
+        ${n.usage ? `<div class="sm muted" data-role="usage">Usage ${((n.usage.input + n.usage.cacheRead) / 1000).toFixed(1)}k in · ${n.usage.output} out tokens</div>` : ""}
+        ${n.waitLine ? `<div class="sm muted" data-role="wait">${n.waitLine}</div>` : ""}
+      `;
+      btn.addEventListener("click", () => { state.selected = id; render(); });
+      item.appendChild(btn);
+      listWrap.appendChild(item);
+    }
+    host.appendChild(listWrap);
+    renderInspector();
+    window.__protoMetrics = { view: "list", panelW };
+    return;
+  }
+
+  const avail = Math.max(0, panelW - 16); // canvas 8px margin each side
+  const nodeW = fitNodeWidth(DEMO_FLOW, avail);
+  const { pos, edges, width, height } = layout(DEMO_FLOW, nodeW);
+  const needsHScroll = panelW > 0 && width + 16 > panelW;
+
+  meta.textContent = `Panel ${panelW}px · Node ${nodeW}×${H}px (clamped 132–240) · Graph ${width}×${height}px · Horizontal scroll: ${needsHScroll ? "on" : "off"}`;
+
+  const outer = makeEl("div", needsHScroll ? "graph-scroll" : "graph-fit");
+  outer.setAttribute("data-testid", "graph-container");
+  outer.setAttribute("data-hscroll", String(needsHScroll));
+  const canvas = makeEl("div", "graph-canvas", { width: width + "px", height: (height + 8) + "px" });
+  canvas.setAttribute("aria-label", "Flow graph. Dashed edges are fork history and never block a step.");
+  canvas.setAttribute("data-testid", "graph-canvas");
+
+  const edgesLayer = makeEl("div", "edges-layer");
+  edges.forEach((e) => renderEdge(edgesLayer, e));
+  canvas.appendChild(edgesLayer);
+
+  for (const { id } of DEMO_FLOW.plan.nodes) {
+    const n = DEMO_FLOW.nodes[id];
+    const dim = state.needsOnly && n.status !== "needs_input";
+    const btn = makeEl("button", "step-card" + (state.selected === id ? " selected" : "") + (dim ? " dim" : ""), {
+      left: pos[id].x + "px",
+      top: pos[id].y + "px",
+      width: nodeW + "px",
+      height: H + "px",
+    });
+    btn.setAttribute("data-testid", `step-${id}`);
+    btn.setAttribute("aria-label", `${id} · ${n.spec.task}, ${STATUS_LABEL[n.status]}`);
+    btn.setAttribute("aria-selected", String(state.selected === id));
+
+    const l1 = makeEl("div", "step-card-l1");
+    const st = makeEl("span", "step-status", { color: statusTone(n.status) });
+    st.textContent = STATUS_LABEL[n.status];
+    const ti = makeEl("span", "step-title");
+    ti.textContent = `${id} · ${n.spec.task}`;
+    l1.append(st, ti);
+
+    const l2 = makeEl("div", "step-l2");
+    l2.textContent = providerOf(DEMO_FLOW, n) || "\u00A0";
+
+    const l3 = makeEl("div", "step-l3");
+    l3.textContent = n.waitLine || reasonOf(DEMO_FLOW, n) || "\u00A0";
+
+    btn.append(l1, l2, l3);
+    btn.addEventListener("click", () => { state.selected = id; render(); });
+    canvas.appendChild(btn);
+  }
+
+  outer.appendChild(canvas);
+  host.appendChild(outer);
+  renderInspector();
+
+  window.__protoMetrics = { view: "graph", panelW, nodeW, width, height, needsHScroll, pos, edges };
+}
+
+document.getElementById("btn-graph").addEventListener("click", () => { state.view = "graph"; render(); });
+document.getElementById("btn-list").addEventListener("click", () => { state.view = "list"; render(); });
+document.getElementById("btn-needs").addEventListener("click", () => { state.needsOnly = !state.needsOnly; render(); });
+document.querySelectorAll("[data-panel]").forEach((b) => {
+  b.addEventListener("click", () => { state.panelOverride = b.dataset.panel; render(); });
+});
+window.addEventListener("resize", render);
+window.__protoSetState = (patch) => { Object.assign(state, patch); render(); };
+render();
+</script>
+</body>
+</html>

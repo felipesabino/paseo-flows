@@ -1,0 +1,87 @@
+[
+ {
+  "name": "L0. builder, lead, verifier on Claude Haiku; challenger on the smallest Codex",
+  "status": "passed",
+  "message": "{\"builder\":[\"claude\",\"claude-haiku-5-5\"],\"lead\":[\"claude\",\"claude-haiku-5-5\"],\"verifier\":[\"claude\",\"claude-haiku-5-5\"],\"challenger\":[\"codex\",\"gpt-6-luna\"]}"
+ },
+ {
+  "name": "L1. /flow in the origin chat proposes a plan (arena)",
+  "status": "passed",
+  "message": "Draft plan from 6726beca-2648-4d74-b840-3ef7f199d5b7 · nothing runs until you press Launch Fix the off-by-one bug in sumFirst in sum.js so that node --test passes. Change only sum.js and leave the tes"
+ },
+ {
+  "name": "L2. Arena preview: candidates on builder (Haiku) and challenger (Codex), judge on lead, verifier on challenger; identical tasks; launch",
+  "status": "passed",
+  "message": "flow-ee2a647c · A=builder, B=challenger, judge=lead, verify=challenger · Plan check · 4 launches of a budget of 12 (operator limit 12) Budget, roles, isolation and capabilities pass."
+ },
+ {
+  "name": "L3. A: allow a permission in the Flows Inbox",
+  "status": "passed",
+  "message": "flow-ee2a647c › A · agent 805b1613-9464-4c04-924d-3b9015e2de6d · permission Waiting for permission: Bash · git status --short && git log --oneline -3 && ls -la && cat sum.js && ls test* 2>/dev/null; find . -name \"*.test.*\" -not -path \"./node_modules/*\" | head; node … The session is paused on this to"
+ },
+ {
+  "name": "L3. B: allow a permission in the Flows Inbox",
+  "status": "passed",
+  "message": "flow-ee2a647c › B · agent 688189bc-219b-42a7-b9cd-b81a0631b99d · permission Waiting for permission: CodexBash · perl -0pi -e 's/i < n - 1/i < n/' sum.js && node --test && git add sum.js && git commit -m \\\"Fix sumFirst off-by-one\\\" && git status --short --branch The session is paused on this tool cal"
+ },
+ {
+  "name": "L4. Blind until the pick: comparison and Inbox show labels only; pick A in the Inbox",
+  "status": "passed",
+  "message": "Arena · arena@v1 · roles candidate@v1, judge@v1, verifier@v1 Same brief, same budget, separate copies. Candidates show blind labels until you pick; the judge sees only the labels too. Candidate A Done Changed one line in sum.js: the loop bound went f … after: Candidate A = builder · claude claude-haiku-5-5 · picked"
+ },
+ {
+  "name": "L5. Merge preview holds only the winner (no B); sent once",
+  "status": "passed",
+  "message": "Merge preview · basis A r1, judge r1, verify r1 Close merge Included A · r1 Done F-5-1 Before the fix, node --test fails the sumFirst test with 3 !== 6. Sources: sum.js:3, sum.test.js:4 · Limits: Only the two tests in sum.test.js were run. ✓ Accept Defer Reject Challenge F-5-2 After the one-line fix … Delivered to the origin chat. Receipt: 9ce6fefe-60ae-4ec3-af59-69caf217e657"
+ },
+ {
+  "name": "L1. /flow in the origin chat proposes a plan (interrogate)",
+  "status": "passed",
+  "message": "Draft plan from 6726beca-2648-4d74-b840-3ef7f199d5b7 · nothing runs until you press Launch Review the sumFirst fix on branch flows/flow-ee2a647c/A-1 (commit 4bc9e86). In your own copy, run `git checko"
+ },
+ {
+  "name": "L6. Interrogate preview: R1 on challenger (Codex), R2 and the reproducer on verifier (Haiku); launch",
+  "status": "passed",
+  "message": "flow-72513e6d · R1=challenger, R2=verifier, repro=verifier · Plan check · 3 launches of a budget of 12 (operator limit 12) Warning: Seat \"R1\" runs on codex, which has no pstack skills: its reviewer@v1 brief is adapted (the pstack instruction is left out)."
+ },
+ {
+  "name": "L5. Merge preview holds only the winner; sent once",
+  "status": "passed",
+  "message": "Merge preview · basis R1 r1, R2 r1, repro r1 Close merge Included R1 · r1 Done F-1-1 sumFirst returns NaN when n exceeds the list length, rather than summing all available items. Sources: commit 4bc9e86, commit 8c4b7ef · Limits: Confirmed for a two-item numeric array with n=3; behavior for other out … Delivered to the origin chat. Receipt: c2e903db-8451-41eb-acad-4e1e2e8edf55"
+ },
+ {
+  "name": "L7. Separate worktrees",
+  "status": "passed",
+  "message": "A, B, verify each ran in its own Paseo worktree workspace (flow-ee2a647c-a-1, -b-1, -verify-1 under ~/.paseo/worktrees/23hr6vbo); R1, R2, repro likewise. Agents cwd = their worktree; none in the origin workspace."
+ },
+ {
+  "name": "L8. Identical briefs",
+  "status": "passed",
+  "message": "A and B launch commands carry the same brief; the adapter adds the same copy rules to both. The judge brief (2700 chars) names no profile, provider or model; its transcript (38 lines) names none either."
+ },
+ {
+  "name": "L9. Verifier on the picked commit",
+  "status": "passed",
+  "message": "verify#1 isolation.from = flow-ee2a647c/A#1; its worktree started at 4bc9e86 (A). Codex verifier: node --test 2/2 pass, verdict confirmed."
+ },
+ {
+  "name": "L10. Winner-only merge",
+  "status": "passed",
+  "message": "Arena merge basis A, judge, verify (no B); delivered once (1 outbox row, 1 try). Interrogate merge R1, R2, repro; delivered once. Origin timeline has 2 Flow update messages."
+ },
+ {
+  "name": "L11. Cleanup and origin",
+  "status": "passed",
+  "message": "Each flow ended done and ran one cleanup op; all 6 seat workspaces archived and their folders removed; 6 flows/* branches kept with their commits. Origin checkout: git status clean, HEAD 8c4b7ef."
+ },
+ {
+  "name": "L12. Interrogate",
+  "status": "passed",
+  "message": "R1 (Codex) 1 finding, R2 (Haiku) 5, reproducer (Haiku) reran all on a clean copy: 5 confirmed. All seats reported via flow_report, none via the block."
+ },
+ {
+  "name": "L13. Sessions",
+  "status": "passed",
+  "message": "8 of 8: Haiku 5 (origin, A, judge, R2, repro), Codex 3 (B, verify, R1). Denied 6 prompts that wrote outside the copies or could hang (temp files in /tmp, pkill, n=Infinity)."
+ }
+]

@@ -40,7 +40,15 @@ export function schedule(f: Flow, now: number, out: Command[]) {
   if (f.state === "running") dispatch(f, out);
   dueChecks(f, now, out); // a new wait is checked at once, not at the next tick
   refreshGates(f);
-  if (Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) f.state = "done";
+  if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) { f.state = "done"; cleanup(f, out); }
+}
+
+/** When a flow ends, archive its seat copies (committed work stays on their branches). A done flow with a failed step keeps
+ *  them for inspection. The key counts attempts, so a flow reopened by a follow-up or fork gets a new cleanup when it ends. */
+export function cleanup(f: Flow, out: Command[]) {
+  const copies = Object.values(f.attempts).some((a) => a.via === "launch" && ISOLATED_ACCESS.includes(f.profiles[a.profile]?.access ?? ""));
+  if (!copies || (f.state === "done" && Object.values(f.nodes).some((n) => n.status === "failed"))) return;
+  out.push({ kind: "cleanup", opKey: `${f.id}:cleanup:${Object.keys(f.attempts).length}`, flowId: f.id });
 }
 
 export function dispatch(f: Flow, out: Command[]) {
@@ -67,7 +75,9 @@ export function dispatch(f: Flow, out: Command[]) {
     f.budget.launchesUsed += 1;
     setStatus(n, "launching");
     // An isolated seat runs in its own copy; the adapter must create it or refuse the launch.
-    const isolation = ISOLATED_ACCESS.includes(profile.access) ? { isolation: { access: profile.access, key: `${f.id}/${a.id}` } } : {};
+    const picked = n.spec.needs.map((d) => f.nodes[d].selected).find(Boolean);
+    const from = picked && f.nodes[picked].attempts.filter((x) => f.attempts[x].via === "launch").at(-1);
+    const isolation = ISOLATED_ACCESS.includes(profile.access) ? { isolation: { access: profile.access, key: `${f.id}/${a.id}`, ...(from ? { from: `${f.id}/${from}` } : {}) } } : {};
     out.push({ kind: "launch", opKey: a.opKey, flowId: f.id, attemptId: a.id, profile, brief: briefFor(f, id), metadata: { "flow.id": f.id, "flow.attempt": a.id, "flow.op": a.opKey }, ...isolation });
     free -= 1;
   }

@@ -83,6 +83,8 @@ export class FakeRemote implements Adapter {
   inspectInconclusive = false;
   /** Every call that reached the remote, idempotent or not. "Exactly once" tests assert these, not the deduplicated maps. */
   raw = { launch: 0, send: 0, deliver: 0, permit: 0 };
+  /** Flows whose seat copies were archived, one entry per cleanup call. */
+  cleanups: string[] = [];
   /** Tool permissions the agents wait on, as `${agentId}:${requestId}`; answering removes one. */
   pending = new Set<string>();
   permits: { requestId: string; behavior: string; message?: string }[] = [];
@@ -144,6 +146,8 @@ export class FakeRemote implements Adapter {
     if (f === "ambiguous-applied") throw new Error("socket closed after respond");
     return { already: false };
   }
+
+  async cleanup(cmd: Extract<Command, { kind: "cleanup" }>) { this.cleanups.push(cmd.flowId); }
 
   async inspect(cmd: Command): Promise<Inspection> {
     if (this.inspectInconclusive) return { inconclusive: "remote did not answer" };

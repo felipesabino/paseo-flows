@@ -88,3 +88,21 @@ At start the plugin replays the log, then settles every `dispatching` row before
 - **Release blocked** (lease lost, unknown submission, stale authorization, failed data check): open the Inbox. **Recheck now** runs the check; only a check that proves the problem gone clears it. **Stop the release** cancels every release step not done yet.
 - **Waiting forever**: open the step, read Last output and the telemetry line, press **Check now**.
 - **Close the flow**: **Cancel flow** in the flow bar. It stops local scheduling and monitoring only. Remote work (a remote run) needs its own cancellation; Flows has none (`docs/remote-job-contract.md`, T5).
+
+## Seat worktrees (isolated seats)
+
+A seat whose profile access is `isolatedWorktree` or `disposableTestCopy` runs in its own Paseo worktree workspace, never in the origin checkout. Live, Flows admits such a seat only when the origin directory is a git checkout.
+
+- **Create.** At launch, Flows creates a background worktree workspace from the origin checkout (`branch-off`). Its branch is `flows/<flow-id>/<step>-<n>`, for example `flows/flow-1a2b3c4d/A-1`. The verifier branches off the picked candidate's branch. The workspace metadata holds `flow.id`, `flow.op` (the launch key) and `flow.copy`. The agent starts inside that workspace.
+- **Crash.** A launch that dies after the workspace exists finds it again by its launch key or branch, and creates only the agent. One copy and one agent per launch.
+- **Cleanup.** When a flow ends (done or cancelled), Flows archives its seat workspaces once (outbox op `<flow-id>:cleanup:<attempts>`). Paseo then removes the worktree folder; it keeps a worktree with uncommitted changes. The branch and its commits stay (checked on 2026-12-15 in a scratch repo). Seats are told to commit before they report.
+- **Kept.** A done flow with a failed step keeps its copies for inspection. So does a flow that waits on you (for example "No winner" leaves the verifier blocked); cancel it to archive them. A follow-up or fork after cleanup cannot reach an archived seat: start a new flow from the branch.
+
+Find a flow's copies and branches:
+
+```sh
+paseo workspace ls --background | grep flows/
+git -C <origin checkout> branch --list 'flows/*'
+```
+
+Archive a kept copy by hand with `paseo workspace archive <workspace-id>` (or `archive_workspace`). Delete a branch you no longer need with `git branch -D flows/<flow-id>/<step>-<n>`.

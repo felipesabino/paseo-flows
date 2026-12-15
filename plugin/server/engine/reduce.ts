@@ -5,7 +5,7 @@ import { checkPlan } from "./plan";
 import { composeDelivery, mergeBasis } from "../../shared/delivery";
 import { delivered, markStale, reopenGates, upstreamArtifacts } from "./gates";
 import { ALLOW, APPROVE, attemptOfAgent, attemptOfOp, DENY, endTurn, lastAgent, midTurn, openAction, permitOfOp, reopenPermission, REJECT, resumeIfClear, setStatus, ZERO } from "./nodes";
-import { schedule } from "./schedule";
+import { cleanup, schedule } from "./schedule";
 import { applyCheck, checkNow, dueChecks, startWait } from "./waits";
 import { blinded } from "../../shared/templates";
 import { afterCheck, answerBlocker, closeBlockers, judgeCheck, releaseHold } from "./stops";
@@ -50,6 +50,7 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       f.waits = {};
       for (const a of Object.values(f.actions)) if (a.status === "open") a.status = "superseded";
       closeBlockers(f, state.now, "Flow cancelled");
+      cleanup(f, out);
       break;
 
     case "node.forked": {

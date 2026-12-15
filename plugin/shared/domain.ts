@@ -275,8 +275,11 @@ export type EventType = EngineEvent["type"];
 
 // ---------- commands (outbox, unique by opKey; the adapter executes them) ----------
 export type Command =
-  /** `isolation`: the seat must run in its own copy named `key`, never the origin checkout (profile access isolatedWorktree or disposableTestCopy). */
-  | { kind: "launch"; opKey: string; flowId: string; attemptId: string; profile: Profile; brief: string; metadata: Record<string, string>; isolation?: { access: string; key: string } }
+  /** `isolation`: the seat must run in its own copy named `key`, never the origin checkout (profile access isolatedWorktree or
+   *  disposableTestCopy). `from`: the copy starts from that seat's copy (the verifier from the picked candidate). */
+  | { kind: "launch"; opKey: string; flowId: string; attemptId: string; profile: Profile; brief: string; metadata: Record<string, string>; isolation?: { access: string; key: string; from?: string } }
+  /** Archive the flow's seat copies. Idempotent; re-run after a crash. */
+  | { kind: "cleanup"; opKey: string; flowId: string }
   | { kind: "send"; opKey: string; flowId: string; attemptId: string; agentId: string; text: string }
   | { kind: "check"; opKey: string; flowId: string; waitId: string; jobHandle?: string; script?: ScriptRef; cwd?: string }
   | { kind: "deliver"; opKey: string; flowId: string; mergeId: string; agentId: string; text: string }

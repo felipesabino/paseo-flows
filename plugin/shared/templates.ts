@@ -8,8 +8,8 @@ export const ISOLATED_ACCESS = ["isolatedWorktree", "disposableTestCopy"];
 // shortcut: a static table. pstack skills are installed for Claude Code on this host (~/.claude/plugins/cache/cursor-plugins/pstack);
 // Codex has none. Probe the host when a third provider or a second machine is used.
 export const PROVIDER_CAPS: Record<string, Capability[]> = { claude: ["pstack"], codex: [] };
-/** Isolated copies exist only on fakes so far: the live adapter refuses an isolated seat (step 5 live builds worktrees). */
-export const hostCaps = (dry: boolean): Capability[] => (dry ? ["isolation"] : []);
+/** Isolation: dry run fakes copies; live, a seat gets its own Paseo worktree only when the origin is a git checkout (`copies`). */
+export const hostCaps = (dry: boolean, copies = false): Capability[] => (dry || copies ? ["isolation"] : []);
 
 const role = (id: string, brief: string, requires: Capability[] = [], pstack?: string): Role => ({ id, v: 1, brief, requires, ...(pstack ? { pstack } : {}) });
 export const ROLES: Record<string, Role> = {
@@ -118,7 +118,7 @@ export function admitPlan(plan: Plan, profiles: Profile[], host: Capability[]): 
     const r = roleOf(plan, n);
     if (n.role && !r) { errors.push(`Seat "${n.id}" pins role ${n.role}, which the plan does not define.`); continue; }
     const caps = seatCaps(p, host);
-    if (ISOLATED_ACCESS.includes(p.access) && !host.includes("isolation")) errors.push(`Seat "${n.id}" (${p.id}, ${p.access}) needs an isolated copy, which this host cannot create yet.`);
+    if (ISOLATED_ACCESS.includes(p.access) && !host.includes("isolation")) errors.push(`Seat "${n.id}" (${p.id}, ${p.access}) needs an isolated copy, which needs an origin with a git checkout.`);
     for (const c of r?.requires ?? []) {
       if (caps.includes(c)) continue;
       if (c === "isolation" && !ISOLATED_ACCESS.includes(p.access)) errors.push(`Seat "${n.id}" (role ${n.role}) must use a profile with an isolated copy; ${p.id} has ${p.access}.`);

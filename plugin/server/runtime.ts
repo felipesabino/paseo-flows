@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { PluginHookEvents } from "@getpaseo/plugin/server";
+import { execCommand, type PluginHookEvents } from "@getpaseo/plugin/server";
 import type { EngineEvent, Origin, Plan, Profile, TurnUsage } from "../shared/domain";
 import { openPermissions, SCRIPTS_DIR } from "../shared/domain";
 import { parsePlan, parseReport, planContract, ReportSchema } from "../shared/report";
@@ -136,7 +136,8 @@ export class FlowsRuntime {
     }
     const plan = { ...input, nodes };
     // Budget cap, template version, roles, candidate isolation and capabilities: checked here, not on replay.
-    const admit = admitPlan(plan, this.store.profiles(), hostCaps(this.dry));
+    const copies = !!d.origin.cwd && (await execCommand("git", ["rev-parse", "--is-inside-work-tree"], { cwd: d.origin.cwd, timeout: 10_000 }).then(() => true, () => false));
+    const admit = admitPlan(plan, this.store.profiles(), hostCaps(this.dry, copies));
     if (admit.errors.length) return { rejected: admit.errors.join(" ") };
     const flowId = `flow-${draftId.slice(6)}`;
     const contextHash = createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 12);

@@ -18,29 +18,72 @@ export function messageIdFor(opKey: string) {
 const definite = (e: unknown) => /invalid|not found|unknown provider|unsupported|not allowed|archived/i.test(e instanceof Error ? e.message : String(e));
 
 type Entry = { item?: { type?: string; text?: string; messageId?: string } };
+type Origin = { workspaceId: string; agentId: string; cwd?: string };
+
+/** A seat copy's branch, from its isolation key (`flow/attempt`). Deterministic, so the verifier can branch off the winner's. */
+export const branchFor = (key: string) => `flows/${key.replace(/[^A-Za-z0-9/_-]/g, "-")}`;
+/** Same text for every isolated seat, so candidates keep identical prompts. Uncommitted work is lost when the copy is archived. */
+export const COPY_RULES = "Your working directory is your own git worktree on its own branch. Work and run commands only there; never write the origin checkout or another worktree. Commit your changes on this branch before you report, and name the commit in your summary.";
 
 export class PaseoAdapter implements Adapter {
-  constructor(private paseo: PaseoApi, private origin: (flowId: string) => { workspaceId: string; agentId: string } | undefined) {}
+  constructor(private paseo: PaseoApi, private origin: (flowId: string) => Origin | undefined) {}
 
   async launch(cmd: Extract<Command, { kind: "launch" }>) {
     const o = this.origin(cmd.flowId);
     if (!o) throw new DefiniteFailure(`Flow ${cmd.flowId} has no origin.`);
     const p = cmd.profile;
-    // Contract 3: block a launch whose isolation is unavailable. Creating worktrees for live seats is the step 5 live work.
-    if (cmd.isolation) throw new DefiniteFailure(`${p.id} needs an isolated copy (${cmd.isolation.access}); live runs cannot create one yet.`);
+    // Contract 3: an isolated seat runs only in its own worktree; without a checkout to copy, the launch is refused.
+    if (cmd.isolation && !o.cwd) throw new DefiniteFailure(`${p.id} needs an isolated copy (${cmd.isolation.access}), but the origin has no checkout directory.`);
     try {
-      const a = await this.paseo.workspaces.ref(o.workspaceId).agents.create({
+      const workspaceId = cmd.isolation ? await this.seatCopy(cmd, o.cwd!) : o.workspaceId;
+      const a = await this.paseo.workspaces.ref(workspaceId).agents.create({
         // Pre-approves only the plugin's own report tool; every other tool still asks. Claude names it mcp__paseo__flow_report (seen live).
         config: { provider: p.model ? `${p.provider}/${p.model}` : p.provider, toolPolicy: { preapproved: [{ kind: "mcp", server: "paseo", tool: REPORT_TOOL }, { kind: "tool", name: REPORT_TOOL }] } },
         ...(o.agentId ? { parent: o.agentId } : {}), // a flow made without an origin chat has no parent
         title: `${cmd.attemptId} · ${p.id}`,
         metadata: cmd.metadata,
-        prompt: `${cmd.brief}\n\n${REPORT_CONTRACT}`,
-        idempotencyKey: cmd.opKey,
+        prompt: `${cmd.brief}\n\n${cmd.isolation ? `${COPY_RULES}\n\n` : ""}${REPORT_CONTRACT}`,
+        idempotencyKey: cmd.isolation ? `${cmd.opKey}/agent` : cmd.opKey, // the copy's workspace holds the opKey itself
       });
       return { agentId: a.id };
     } catch (e) {
       throw definite(e) ? new DefiniteFailure(String(e instanceof Error ? e.message : e)) : e;
+    }
+  }
+
+  /** The seat's worktree workspace: found by its launch key (a retry after a crash), else created from the origin checkout.
+   *  Lookup first, because the daemon honours `idempotencyKey` only when it has workspace receipts. */
+  private async seatCopy(cmd: Extract<Command, { kind: "launch" }>, cwd: string): Promise<string> {
+    const iso = cmd.isolation!;
+    const branch = branchFor(iso.key);
+    const found = (await this.seatWorkspaces()).find((w) => w.metadata?.["flow.op"] === cmd.opKey || w.branch === branch);
+    if (found) return found.id;
+    const ws = await this.paseo.workspaces.create({
+      source: { kind: "worktree", cwd, action: "branch-off", branchName: branch, worktreeSlug: branch.slice(6).replace(/\//g, "-"), ...(iso.from ? { baseBranch: `refs/heads/${branchFor(iso.from)}` } : {}) },
+      title: `${cmd.attemptId} · copy`,
+      metadata: { "flow.id": cmd.flowId, "flow.op": cmd.opKey, "flow.copy": iso.key },
+      background: true,
+      idempotencyKey: cmd.opKey,
+    });
+    return ws.id;
+  }
+
+  private async seatWorkspaces() {
+    const l = await this.paseo.workspaces.list({ includeBackground: true, filter: { includeBackground: true } } as never);
+    return l.entries.filter((w) => typeof w.metadata?.["flow.copy"] === "string" || typeof w.metadata?.["flow.op"] === "string" || w.branch?.startsWith("flows/"));
+  }
+
+  async cleanup(cmd: Extract<Command, { kind: "cleanup" }>) {
+    const origin = this.origin(cmd.flowId)?.workspaceId;
+    for (const w of await this.seatWorkspaces()) {
+      const mine = w.metadata?.["flow.id"] === cmd.flowId || w.branch?.startsWith(`${branchFor(cmd.flowId)}/`);
+      if (!mine || w.id === origin) continue; // only this flow's seat copies, never the origin
+      try {
+        const r = await this.paseo.workspaces.archive(w.id);
+        if (r.error && !/archived|not found/i.test(r.error)) throw new Error(r.error);
+      } catch (e) {
+        if (!/archived|not found/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      }
     }
   }
 

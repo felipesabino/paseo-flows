@@ -57,11 +57,12 @@ export const planContract = (goal: string, profiles: Pick<Profile, "id" | "role"
   "Use only these profiles:",
   ...profiles.map(profileLine),
   "Aim for finished work, not a first draft: the plan should end with nothing left for this chat to do by hand.",
+  "Each seat must name a deliverable and a verification check. Put them in a `check` object: `{\"deliverable\":\"<repo-relative path or description>\",\"verify\":\"<command or criterion>\"}`. The seat's work must be committed on its branch with a clean tree, or the engine rejects it.",
   "End the plan with one acceptance seat that needs every other step: lead if listed, else a review profile. Its task: compare the evidence with the plan's done, opening each screenshot from its branch (git show <branch>:<path>), then report what is complete, what is missing, and each open decision with a recommendation.",
   "A seat that checks one other seat's work starts from that seat's branch. When a step needs a running app, tell it to reuse the method an earlier step reported.",
   "Reply with exactly one fenced block tagged flow-plan that holds JSON, for example:",
   "```flow-plan",
-  '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"...","done":"<how we know this step is finished>"},{"id":"accept","kind":"seat","profile":"lead","task":"Compare the evidence with done; list what is missing and the open decisions","needs":["B1"]}]}',
+  '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"...","done":"<how we know this step is finished>","check":{"deliverable":"src/feature.ts","verify":"npm test -- feature.test.ts passes"}},{"id":"accept","kind":"seat","profile":"lead","task":"Compare the evidence with done; list what is missing and the open decisions","needs":["B1"]}]}',
   "```",
 ].join("\n");
 

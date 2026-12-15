@@ -18,6 +18,11 @@ export const PlanNodeSchema = z.object({
   task: z.string().min(1),
   /** What finishes this step alone; `plan.done` is the whole flow's criterion. */
   done: z.string().min(1).max(500).optional(),
+  /** Structured check: a named deliverable and a verification command or criterion. Supplements `done` (kept for display). */
+  check: z.object({
+    deliverable: z.string().min(1).max(300),
+    verify: z.string().min(1).max(500),
+  }).optional(),
   needs: z.array(z.string()).default([]),
   /** History only: a fork records where it came from and never blocks scheduling. */
   forkOf: z.string().optional(),
@@ -299,7 +304,7 @@ export type EngineEvent =
   | E<"node.forked", { node: z.input<typeof PlanNodeSchema> }>
   /** A new seat in a new plan revision, after the plan was launched (feedback after the join). */
   | E<"node.added", { node: z.input<typeof PlanNodeSchema> }>
-  | E<"turn.completed", { agentId: string; turnId: string; outcome: "completed" | "failed" | "canceled"; artifact?: Artifact; predicateMet?: boolean; error?: string; findings?: Finding[]; summary?: string; usage?: TurnUsage; via?: "tool" | "block" }>
+  | E<"turn.completed", { agentId: string; turnId: string; outcome: "completed" | "failed" | "canceled"; artifact?: Artifact; predicateMet?: boolean; error?: string; findings?: Finding[]; summary?: string; usage?: TurnUsage; via?: "tool" | "block"; repo?: { committed: boolean; clean: boolean; detail?: string } }>
   | E<"turn.asked", { agentId: string; turnId: string; question: string; options: string[]; multi: boolean; usage?: TurnUsage; via?: "tool" | "block" }>
   | E<"action.answered", { actionId: string; version: number; choice?: string; text: string }>
   | E<"wait.started", { nodeId: string; condition: string; jobHandle?: string; every?: number }>

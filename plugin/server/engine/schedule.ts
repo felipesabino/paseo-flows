@@ -109,8 +109,13 @@ export function newAttempt(f: Flow, nodeId: string, via: Attempt["via"], opKey: 
 const COMMIT = /\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g;
 
 /** A seat's own done criterion, if the plan gives one, then the flow's, labelled so a seat does not take it as its own. */
-const doneLines = (f: Flow, s: Flow["nodes"][string]["spec"]) =>
-  [`Your task: ${s.task}`, s.done ? `Your step is done when: ${s.done}` : "", `The whole flow is done when: ${f.plan.done}`];
+const doneLines = (f: Flow, s: Flow["nodes"][string]["spec"]) => [
+  `Your task: ${s.task}`,
+  s.done ? `Your step is done when: ${s.done}` : "",
+  s.check ? `Deliverable: ${s.check.deliverable}. Verify: ${s.check.verify}` : "",
+  `The whole flow is done when: ${f.plan.done}`,
+  s.check ? "Commit your deliverable on this branch and leave the working tree clean before you report." : "",
+];
 /**
  * A profile's instructions, pinned with the flow's version of it. Arena candidates get none: they must get the same brief,
  * so the comparison is fair. The Profiles screen says so.

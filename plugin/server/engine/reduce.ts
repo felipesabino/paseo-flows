@@ -147,6 +147,16 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       if (!midTurn(f, n)) return reject(`Turn ended for ${a.nodeId}, which is ${n.status}.`);
       endTurn(f, a, ev.turnId, ev.usage, ev.via);
       if (ev.outcome === "completed" && ev.artifact && ev.predicateMet) {
+        if (ev.repo && !ev.repo.committed) {
+          a.result = { kind: "failed", detail: ev.repo.detail ?? "artifact not committed" };
+          setStatus(n, "failed", ev.repo.detail ?? `The artifact is not committed on the seat branch.`);
+          break;
+        }
+        if (ev.repo && !ev.repo.clean) {
+          a.result = { kind: "failed", detail: ev.repo.detail ?? "working tree not clean" };
+          setStatus(n, "failed", ev.repo.detail ?? "The seat's working tree has uncommitted changes.");
+          break;
+        }
         a.result = { kind: "done" };
         n.artifact = ev.artifact;
         n.outputRev = ev.artifact.rev;

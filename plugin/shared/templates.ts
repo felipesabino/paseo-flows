@@ -138,6 +138,10 @@ export function admitPlan(plan: Plan, profiles: Profile[], host: Capability[]): 
   const warnings: string[] = [];
   const byId = new Map(plan.nodes.map((n) => [n.id, n]));
   const seats = plan.nodes.filter((n) => n.kind === "seat");
+  for (const n of seats) {
+    if (!n.done && !n.check) warnings.push(`Seat "${n.id}" has no done criterion or structured check.`);
+    else if (!n.check) warnings.push(`Seat "${n.id}" has no structured check (deliverable and verify).`);
+  }
   if (plan.launchBudget > MANAGED_LAUNCHES) errors.push(`The plan asks for ${plan.launchBudget} launches; the operator limit is ${MANAGED_LAUNCHES}.`);
   if (seats.length > Math.min(plan.launchBudget, MANAGED_LAUNCHES)) errors.push(`The plan needs ${seats.length} launches; the launch budget is ${Math.min(plan.launchBudget, MANAGED_LAUNCHES)}.`);
   if (plan.template && !TEMPLATES[plan.template]) errors.push(`Unknown template version ${plan.template}.`);

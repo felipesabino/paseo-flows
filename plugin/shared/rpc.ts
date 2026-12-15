@@ -37,7 +37,7 @@ export const WatchSub = defineSubscription({ name: "flows.watch", input: z.objec
 export const RequestPlanRpc = defineRpc({
   name: "flows.request-plan",
   /** `template` is honored in dry run only: it picks the demo plan. */
-  input: z.object({ origin: z.object({ hostId: z.string(), workspaceId: z.string(), agentId: z.string() }), goal: z.string().min(1).max(2000), template: z.enum(["research", "pipeline"]).optional() }),
+  input: z.object({ origin: z.object({ hostId: z.string(), workspaceId: z.string(), agentId: z.string().optional() }), goal: z.string().min(1).max(2000), template: z.enum(["research", "pipeline"]).optional() }),
   output: z.object({ draftId: z.string() }),
 });
 export const LaunchRpc = defineRpc({

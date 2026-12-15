@@ -7,7 +7,7 @@ import { delivered, markStale, reopenGates, upstreamArtifacts } from "./gates";
 import { ALLOW, APPROVE, attemptOfAgent, attemptOfOp, DENY, endTurn, lastAgent, midTurn, openAction, permitOfOp, reopenPermission, REJECT, resumeIfClear, setStatus, ZERO } from "./nodes";
 import { cleanup, schedule } from "./schedule";
 import { applyCheck, checkNow, dueChecks, startWait } from "./waits";
-import { blinded } from "../../shared/templates";
+import { blinded, seatBranches } from "../../shared/templates";
 import { afterCheck, answerBlocker, closeBlockers, judgeCheck, releaseHold } from "./stops";
 
 export { ALLOW, APPROVE, DENY, REJECT };
@@ -97,6 +97,7 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
         a.result = { kind: "failed", detail: ev.error };
         setStatus(f.nodes[a.nodeId], "failed", `${a.via === "send" ? "Message" : "Launch"} refused: ${ev.error}`);
       } else if (m) m.status = "failed";
+      else if (f.branches?.opKey === ev.opKey) Object.assign(f.branches, { status: "refused", detail: ev.error });
       else return reject(`No operation ${ev.opKey}.`);
       break;
     }
@@ -280,6 +281,22 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       m.tries += 1;
       m.opKey = `${f.id}:${m.id}:deliver:${m.tries}`;
       out.push({ kind: "deliver", opKey: m.opKey, flowId: f.id, mergeId: m.id, agentId: f.origin.agentId, text: composeDelivery(f, m.basis, m.decisions) });
+      break;
+    }
+    case "branches.delete_requested": {
+      // Issue 31: only a finished flow; the list is fixed now, so the adapter deletes exactly what you confirmed.
+      if (f.state !== "done" && f.state !== "cancelled") return reject("Finish or cancel the flow before you delete its seat branches.");
+      const list = seatBranches(f);
+      if (!list.length) return reject("This flow has no seat branches.");
+      if (f.branches?.status === "deleting") break;
+      const n = (f.branches?.n ?? 0) + 1;
+      f.branches = { status: "deleting", list, n, opKey: `${f.id}:delete-branches:${n}` };
+      out.push({ kind: "delete_branches", opKey: f.branches.opKey, flowId: f.id, branches: list });
+      break;
+    }
+    case "branches.deleted": {
+      if (f.branches?.opKey !== ev.opKey) return reject(`No branch deletion ${ev.opKey}.`);
+      Object.assign(f.branches, { status: "deleted", deleted: ev.deleted, detail: undefined });
       break;
     }
     case "merge.receipt": {

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { Command, Flow, Plan } from "../shared/domain";
 import { SCRIPTS_DIR } from "../shared/domain";
 import { DRY_CHECKS, DRY_OPS } from "../shared/rpc";
-import type { Adapter, CheckResult } from "./engine/runner";
+import { type Adapter, type CheckResult, DefiniteFailure } from "./engine/runner";
 import { NOT_YET, scriptResult, type ScriptInfo } from "./scripts";
 import { STATUS_SCRIPT, target, TesseloSim } from "./tesselo-sim";
 
@@ -64,6 +64,14 @@ export class DryAdapter implements Adapter {
     return { agentId: `dry-${createHash("sha256").update(cmd.opKey).digest("hex").slice(0, 8)}` };
   }
   async cleanup(cmd: Extract<Command, { kind: "cleanup" }>) { for (const [k, f] of this.copies) if (f === cmd.flowId) this.copies.delete(k); }
+  /** Simulated: refused while a copy of the flow is kept (a done flow with a failed step), else every listed branch is gone. */
+  private gone = new Set<string>();
+  async deleteBranches(cmd: Extract<Command, { kind: "delete_branches" }>) {
+    if ([...this.copies.values()].includes(cmd.flowId)) throw new DefiniteFailure("Dry run: this flow's seat copies are still open. Archive them first.");
+    const deleted = cmd.branches.filter((b) => !this.gone.has(b));
+    for (const b of deleted) this.gone.add(b);
+    return { deleted };
+  }
   async send() {}
   async check(cmd: Extract<Command, { kind: "check" }>) {
     if (!cmd.script) return { ok: true, remote: "running" as const };

@@ -1,5 +1,6 @@
 // Script steps: a wait runs a script committed in the origin workspace's `.paseo/flows/scripts/` folder.
 // Exit 0 = done, 75 = not yet, anything else (or a timeout) = failed. Scripts must be read-only checks: a crash mid-check runs them again.
+import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -50,6 +51,12 @@ export async function listScripts(root: string): Promise<ScriptInfo[]> {
 const lastLine = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean).pop() ?? "";
 const short = (l: string) => (l.length > 200 ? `${l.slice(0, 199)}…` : l);
 
+/** Script runs in flight. `stopScripts` kills them when the plugin stops; the check stays "dispatching" and re-runs at next start. */
+const live = new Set<ChildProcess>();
+const killGroup = (child: ChildProcess) => { try { process.kill(-child.pid!, "SIGKILL"); } catch { void terminateProcess(child); } };
+export const stopScripts = () => { for (const c of live) killGroup(c); live.clear(); };
+export const liveScripts = () => live.size;
+
 /** One check: re-inspect, compare with the sha256 pinned at launch, run with argv (no shell), no stdin and a minimal env. */
 export async function runScript(root: string, ref: ScriptRef, timeoutMs = TIMEOUT_MS): Promise<CheckResult> {
   const failed = (reason: string, exit?: number, output?: string): CheckResult => ({ ok: true, remote: "failed", reason, exit, output });
@@ -58,14 +65,16 @@ export async function runScript(root: string, ref: ScriptRef, timeoutMs = TIMEOU
   if (ref.sha256 && info.sha256 !== ref.sha256) return failed(`Script "${ref.script}" changed since launch (pinned sha256 ${ref.sha256.slice(0, 12)}…, now ${info.sha256.slice(0, 12)}…). Launch a new flow to use the new version.`);
   return new Promise((resolve) => {
     const child = spawnProcess(join(root, info.path), ref.args, { cwd: root, env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", HOME: homedir() }, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+    live.add(child);
     let out = "";
     let timedOut = false;
     child.stdout?.on("data", (d: Buffer) => { if (out.length < MAX_BYTES) out += d.toString("utf8"); });
     // Kill the whole process group: a child of the script (sleep, curl) would otherwise keep the pipes open.
-    const timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid!, "SIGKILL"); } catch { void terminateProcess(child); } }, timeoutMs);
-    child.on("error", (e) => { clearTimeout(timer); resolve(failed(`Script "${ref.script}" could not start: ${e.message}`)); });
+    const timer = setTimeout(() => { timedOut = true; killGroup(child); }, timeoutMs);
+    child.on("error", (e) => { clearTimeout(timer); live.delete(child); resolve(failed(`Script "${ref.script}" could not start: ${e.message}`)); });
     child.on("close", (code) => {
       clearTimeout(timer);
+      live.delete(child);
       if (timedOut) return resolve(failed(`Script "${ref.script}" timed out after ${Math.round(timeoutMs / 1000)} s.`, undefined, short(lastLine(out))));
       resolve(scriptResult(ref.script, code, lastLine(out)));
     });

@@ -142,6 +142,7 @@ describe("arena: blind judging, explicit selection, independent verification", (
     w.ev({ type: "turn.completed", key: `turn:${w.agentOf("A")}:t1`, agentId: w.agentOf("A"), turnId: "t1", outcome: "failed", error: "crashed" });
     report(w, "B");
     await w.runner.drain();
+    expect(launchOf(w, "judge").blindDiffs?.map((d) => d.label)).toEqual(["B"]); // no diff of the failed candidate either
     report(w, "judge");
     await w.runner.drain();
     expect(pickAction(w).options).toEqual(["B", "Reject"]);

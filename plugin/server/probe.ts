@@ -3,6 +3,7 @@
 import type { PaseoApi } from "@getpaseo/client";
 import { mkdirSync, readFileSync, rmSync, watch, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
+import { scrub } from "./log";
 
 export const PROBE_DIR = `${homedir()}/.paseo-flows-probe`;
 export const probeEnabled = () => existsSync(`${PROBE_DIR}/enabled`);
@@ -97,7 +98,7 @@ export function startProbe(paseo: Paseo) {
     const req = JSON.parse(readFileSync(reqPath, "utf8"));
     rmSync(reqPath);
     const out: { step: string; at: string; data?: unknown }[] = [];
-    const log: Log = (step, data) => { out.push({ step, at: new Date().toISOString(), data }); writeFileSync(`${PROBE_DIR}/result-${req.kind}.json`, JSON.stringify(out, null, 1)); };
+    const log: Log = (step, data) => { out.push({ step, at: new Date().toISOString(), data }); writeFileSync(`${PROBE_DIR}/result-${req.kind}.json`, scrub(JSON.stringify(out, null, 1))); };
     const cwd = req.cwd ?? PROBE_DIR;
     try {
       if (req.kind === "discover") await discover(paseo, log);

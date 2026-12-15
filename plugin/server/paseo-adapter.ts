@@ -7,6 +7,9 @@ import { REPORT_CONTRACT, REPORT_TOOL } from "../shared/report";
 import type { Adapter, CheckResult, Inspection } from "./engine/runner";
 import { DefiniteFailure } from "./engine/runner";
 import { runScript } from "./scripts";
+import { blindDiffSection } from "./blind-diff";
+import { branchFor, hideModel } from "../shared/templates";
+import { deleteSeatBranches } from "./seat-branches";
 
 /** A stable UUID per operation, so a send can be found in the timeline after a lost receipt. */
 export function messageIdFor(opKey: string) {
@@ -20,10 +23,8 @@ const definite = (e: unknown) => /invalid|not found|unknown provider|unsupported
 type Entry = { item?: { type?: string; text?: string; messageId?: string } };
 type Origin = { workspaceId: string; agentId: string; cwd?: string };
 
-/** A seat copy's branch, from its isolation key (`flow/attempt`). Deterministic, so the verifier can branch off the winner's. */
-export const branchFor = (key: string) => `flows/${key.replace(/[^A-Za-z0-9/_-]/g, "-")}`;
 /** Same text for every isolated seat, so candidates keep identical prompts. Uncommitted work is lost when the copy is archived. */
-export const COPY_RULES = "Your working directory is your own git worktree on its own branch. Work and run commands only there; never write the origin checkout or another worktree. Commit your changes on this branch before you report, and name the commit in your summary.";
+export const COPY_RULES = "Your working directory is your own git worktree on its own branch. Work and run commands only there; never write the origin checkout or another worktree. Commit your changes on this branch before you report, and name the commit in your summary. Add no Co-Authored-By or other trailer naming a tool or model to your commits.";
 
 export class PaseoAdapter implements Adapter {
   constructor(private paseo: PaseoApi, private origin: (flowId: string) => Origin | undefined) {}
@@ -36,13 +37,14 @@ export class PaseoAdapter implements Adapter {
     if (cmd.isolation && !o.cwd) throw new DefiniteFailure(`${p.id} needs an isolated copy (${cmd.isolation.access}), but the origin has no checkout directory.`);
     try {
       const workspaceId = cmd.isolation ? await this.seatCopy(cmd, o.cwd!) : o.workspaceId;
+      const diffs = cmd.blindDiffs?.length && o.cwd ? `${await blindDiffSection(o.cwd, cmd.blindDiffs.map((d) => ({ label: d.label, branch: branchFor(d.key) })))}\n\n` : "";
       const a = await this.paseo.workspaces.ref(workspaceId).agents.create({
         // Pre-approves only the plugin's own report tool; every other tool still asks. Claude names it mcp__paseo__flow_report (seen live).
         config: { provider: p.model ? `${p.provider}/${p.model}` : p.provider, toolPolicy: { preapproved: [{ kind: "mcp", server: "paseo", tool: REPORT_TOOL }, { kind: "tool", name: REPORT_TOOL }] } },
         ...(o.agentId ? { parent: o.agentId } : {}), // a flow made without an origin chat has no parent
         title: `${cmd.attemptId} · ${p.id}`,
         metadata: cmd.metadata,
-        prompt: `${cmd.brief}\n\n${cmd.isolation ? `${COPY_RULES}\n\n` : ""}${REPORT_CONTRACT}`,
+        prompt: `${cmd.brief}\n\n${diffs}${cmd.isolation ? `${COPY_RULES}\n\n` : ""}${REPORT_CONTRACT}`,
         idempotencyKey: cmd.isolation ? `${cmd.opKey}/agent` : cmd.opKey, // the copy's workspace holds the opKey itself
       });
       return { agentId: a.id };
@@ -85,6 +87,12 @@ export class PaseoAdapter implements Adapter {
         if (!/archived|not found/i.test(e instanceof Error ? e.message : String(e))) throw e;
       }
     }
+  }
+
+  async deleteBranches(cmd: Extract<Command, { kind: "delete_branches" }>) {
+    const cwd = this.origin(cmd.flowId)?.cwd;
+    if (!cwd) throw new DefiniteFailure("The origin has no checkout directory, so Flows cannot find its branches.");
+    return deleteSeatBranches(cwd, cmd.flowId, cmd.branches);
   }
 
   async send(cmd: Extract<Command, { kind: "send" }>) {
@@ -162,11 +170,17 @@ export async function pendingPermissions(paseo: PaseoApi, agentId: string): Prom
   return ((await paseo.agents.ref(agentId).refresh())?.agent.pendingPermissions ?? []) as PermissionRequest[];
 }
 
-/** Tool name and a short view of what it wants to do, for the Inbox. */
-export function describePermission(r: PermissionRequest) {
-  const shell = r.detail?.type === "shell" ? r.detail.command : undefined;
-  const what = shell ?? r.title ?? r.description ?? (r.input ? JSON.stringify(r.input) : "");
-  return { tool: r.name, summary: what.length > 160 ? `${what.slice(0, 159)}…` : what };
+const KIND_LABEL: Record<string, string> = { shell: "Shell command", read: "File read", edit: "File edit", write: "File write", search: "Search", fetch: "Web fetch" };
+
+/** A neutral tool label and what it wants to do, for the Inbox. Never the provider's tool name (Bash vs CodexBash), so a
+ *  blind candidate's card cannot reveal its provider. `blind` also drops free text and hides provider and model names. */
+export function describePermission(r: PermissionRequest, blind = false) {
+  const d = r.detail;
+  const target = d?.type === "shell" ? d.command : d?.type === "read" || d?.type === "edit" || d?.type === "write" ? d.filePath : d?.type === "search" ? d.query : d?.type === "fetch" ? d.url : undefined;
+  const tool = (d && KIND_LABEL[d.type]) ?? (r.mcp ? `Tool ${r.mcp.tool}` : "Tool call");
+  const free = r.title ?? r.description ?? (r.input ? JSON.stringify(r.input) : "");
+  const what = blind ? hideModel(target ?? "") : (target ?? free);
+  return { tool, summary: what.length > 160 ? `${what.slice(0, 159)}…` : what };
 }
 
 /** The usage the host reports for the agent's last turn. Cost is kept as reported; the client decides whether to show it. */

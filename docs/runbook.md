@@ -105,4 +105,6 @@ paseo workspace ls --background | grep flows/
 git -C <origin checkout> branch --list 'flows/*'
 ```
 
-Archive a kept copy by hand with `paseo workspace archive <workspace-id>` (or `archive_workspace`). Delete a branch you no longer need with `git branch -D flows/<flow-id>/<step>-<n>`.
+Archive a kept copy by hand with `paseo workspace archive <workspace-id>` (or `archive_workspace`).
+
+**Delete seat branches.** On a done or cancelled flow, the flow bar lists the flow's seat branches and offers **Delete seat branches**. Confirm the list. Flows then runs `git worktree prune` and deletes only those branches under `flows/<flow-id>/` in the origin repo (outbox op `<flow-id>:delete-branches:<n>`, idempotent, re-run after a crash). `git worktree prune` acts on the whole repo: it forgets any worktree whose folder is missing (for example one on an unmounted disk). It refuses, deleting nothing, while any listed branch is checked out in a seat copy that is still open; archive that copy (`paseo workspace archive <id>`), then try again. The commits that only these branches hold are gone after that. Branches outside `flows/<flow-id>/` are never touched.

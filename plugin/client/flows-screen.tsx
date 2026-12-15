@@ -13,6 +13,7 @@ import { MergePanel, usePreview } from "./merge";
 import { PlanPreview } from "./plan";
 import { ArenaPanel, InterrogatePanel } from "./arena";
 import { Profiles } from "./profiles";
+import { SeatBranches } from "./branches";
 import { Btn, Card, ErrorText, Row, slotsUsed, T, UiContext, useAct, useUi } from "./ui";
 
 type Tab = "flow" | "inbox" | "profiles";
@@ -142,6 +143,7 @@ function FlowBar({ f }: { f: Flow }) {
           </Row>
         </View>
       ) : null}
+      <SeatBranches f={f} />
       <ErrorText text={err} />
     </Card>
   );

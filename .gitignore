@@ -162,3 +162,6 @@ vite.config.ts.timestamp-*
 *.db-shm
 *.db-wal
 node_modules/
+
+# Screenshots show the private Paseo sidebar; kept local only
+prototypes/screenshots/*.png

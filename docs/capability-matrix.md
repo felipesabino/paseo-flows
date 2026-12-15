@@ -4,6 +4,8 @@ Date: 2026-12-15. Prototypes: `prototypes/accepted/A-navigation.r1.html`, `B-res
 
 **Status words.** *Live*: proven in the real plugin with real Claude or Codex sessions (step 3, 4 or 5 live runs). *Simulated*: built in the plugin and proven on fakes only (dry run in the real web client, or engine tests). *Unproven*: built, but no check states the behavior. *Not built*: in the prototype, not in the plugin. No row is staging: no staging system was available (remote job contracts missing). Quoted names are check or test names in the linked file.
 
+**Screenshots** (`prototypes/screenshots/*.png`) are not in git, because they show the private Paseo sidebar. Each walkthrough writes them again when you run it (see Test commands). The results JSON files are committed.
+
 Evidence keys: **B** = [step4-results.json](../prototypes/screenshots/step4-results.json) (24 checks, [plugin-b-walkthrough.cjs](../tests/plugin-b-walkthrough.cjs)), **C** = [step4c-results.json](../prototypes/screenshots/step4c-results.json) (9), **AR** = [step5-results.json](../prototypes/screenshots/step5-results.json) (11), **RC** = [step6-reconnect-results.json](../prototypes/screenshots/step6-reconnect-results.json) (8), **L3** = [step3-live-results.json](../prototypes/screenshots/step3-live-results.json), **L3p** = [step3-live-permission-results.json](../prototypes/screenshots/step3-live-permission-results.json), **L4** = [step4-live-results.json](../prototypes/screenshots/step4-live-results.json), **L5** = [step5-live-results.json](../prototypes/screenshots/step5-live-results.json), **S1** = [step1-capabilities.md](step1-capabilities.md). Test files are in [plugin/server](../plugin/server).
 
 ## A · navigation

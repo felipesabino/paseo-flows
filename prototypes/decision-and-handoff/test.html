@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Decision Gate &amp; Next-Flow Handoff — HTML UI Tests</title>
+<style>
+  body { margin: 0; padding: 16px; background: #111318; color: #eceef2; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; }
+  .pass { color: #4ade80; }
+  .fail { color: #f87171; }
+  ul { list-style: none; padding: 0; margin: 8px 0 16px; }
+  li { padding: 3px 0; }
+  iframe { width: 1320px; height: 820px; border: 1px solid #363944; border-radius: 8px; background: #16171b; }
+</style>
+</head>
+<body>
+<h2 id="summary">Running prototype UI tests…</h2>
+<ul id="results"></ul>
+<iframe id="frame" src="./index.html"></iframe>
+<script>
+const results = [];
+const list = document.getElementById("results");
+
+function check(name, fn) {
+  try {
+    fn();
+    results.push({ name, status: "passed" });
+    const li = document.createElement("li");
+    li.className = "pass";
+    li.textContent = "PASS: " + name;
+    list.appendChild(li);
+  } catch (e) {
+    results.push({ name, status: "failed", message: String(e && e.message ? e.message : e) });
+    const li = document.createElement("li");
+    li.className = "fail";
+    li.textContent = "FAIL: " + name + " — " + (e && e.message ? e.message : e);
+    list.appendChild(li);
+  }
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg || "assertion failed");
+}
+
+const frame = document.getElementById("frame");
+frame.addEventListener("load", () => {
+  const win = frame.contentWindow;
+  const doc = frame.contentDocument;
+
+  check("1. Plan preview shows Decision (decision@v1) template with walkthrough link and select options", () => {
+    win.__protoReset();
+    win.__protoSetState({ tab: "plan", template: "decision" });
+    const gate = doc.querySelector('[data-testid="plan-gate-decide"]');
+    assert(gate, "plan gate card exists");
+    assert(gate.textContent.includes("docs/native-walkthrough.md"), "links docs/native-walkthrough.md");
+    assert(gate.textContent.includes("Accept and ship") && gate.textContent.includes("Request rework") && gate.textContent.includes("Defer"), "lists select options");
+    const accept = doc.querySelector('[data-testid="plan-seat-accept"]');
+    assert(accept.textContent.includes("flow-plan"), "acceptance seat asks for next flow-plan draft");
+  });
+
+  check("2. Flow screen and Inspector show next-flow handoff draft with one Start next flow button each", () => {
+    win.__protoReset();
+    const banner = doc.querySelector('[data-testid="next-flow-handoff"]');
+    assert(banner, "flow-level handoff banner rendered");
+    assert(banner.textContent.includes("Add telemetry dashboard"), "banner shows drafted next goal");
+    const flowBtn = doc.querySelector('[data-testid="start-next-flow"]');
+    assert(flowBtn && flowBtn.textContent.trim() === "Start next flow", "flow-level Start next flow button present");
+    const inspCard = doc.querySelector('[data-testid="inspector-next-flow"]');
+    assert(inspCard, "inspector handoff card rendered on accept seat");
+    const inspBtn = doc.querySelector('[data-testid="inspector-start-next-flow"]');
+    assert(inspBtn && inspBtn.textContent.trim() === "Start next flow", "inspector Start next flow button present");
+  });
+
+  check("3. Inspector on decide gate shows human validation walkthrough and Answer in Inbox button", () => {
+    win.__protoReset();
+    win.selectNode("decide");
+    const card = doc.querySelector('[data-testid="inspector-decision-gate"]');
+    assert(card, "inspector decision gate card exists");
+    assert(card.textContent.includes("docs/native-walkthrough.md"), "shows walkthrough path");
+    assert(card.textContent.includes("Accept and ship"), "shows options");
+    assert(doc.querySelector('[data-testid="inspector-go-inbox"]'), "Answer in Inbox button present");
+  });
+
+  check("4. Inbox renders decision gate with radio options (not Candidate prefix) and records chosen decision", () => {
+    win.__protoReset();
+    win.__protoSetState({ tab: "inbox" });
+    const card = doc.querySelector('[data-testid="inbox-decision-gate"]');
+    assert(card, "inbox decision gate card exists");
+    assert(card.textContent.includes("docs/native-walkthrough.md"), "links walkthrough in inbox");
+    assert(!card.textContent.includes("Candidate Accept"), "does not prefix options with Candidate");
+    const submit = doc.querySelector('[data-testid="decision-submit"]');
+    assert(submit.disabled, "submit disabled before selecting an option");
+    doc.querySelector('[data-testid="decision-opt-Accept and ship"]').click();
+    const submitAfter = doc.querySelector('[data-testid="decision-submit"]');
+    assert(!submitAfter.disabled && submitAfter.textContent.includes("Choose: Accept and ship"), "submit enabled with chosen option");
+    submitAfter.click();
+    const st = win.__protoGetState();
+    assert(st.flows["flow-7192279e"].nodes.decide.status === "done", "gate becomes done");
+    assert(st.flows["flow-7192279e"].nodes.decide.selected === "Accept and ship", "selected option recorded");
+  });
+
+  check("5. Rejecting the decision gate marks it failed with declined message", () => {
+    win.__protoReset();
+    win.__protoSetState({ tab: "inbox" });
+    doc.querySelector('[data-testid="decision-reject"]').click();
+    const st = win.__protoGetState();
+    assert(st.flows["flow-7192279e"].nodes.decide.status === "failed", "gate becomes failed");
+    assert(st.flows["flow-7192279e"].nodes.decide.reason.includes("declined"), "reason says declined, not No winner");
+  });
+
+  check("6. Clicking Start next flow starts the drafted plan in a new flow", () => {
+    win.__protoReset();
+    doc.querySelector('[data-testid="start-next-flow"]').click();
+    const st = win.__protoGetState();
+    assert(st.activeFlowId === "flow-next-01", "switched to newly started flow");
+    assert(st.flows["flow-next-01"].goal.includes("Add telemetry dashboard"), "new flow has drafted goal");
+    assert(doc.querySelector('[data-testid="step-B1"]'), "new flow renders its steps");
+  });
+
+  check("7. Invalid flow-plan draft shows error notice in Inspector and hides Start next flow button", () => {
+    win.__protoReset();
+    win.__protoSetState({ invalidDraftMode: true, selectedNode: "accept" });
+    assert(!doc.querySelector('[data-testid="next-flow-handoff"]'), "flow banner hidden for invalid draft");
+    assert(!doc.querySelector('[data-testid="inspector-start-next-flow"]'), "Start button hidden for invalid draft");
+    assert(doc.querySelector('[data-testid="inspector-invalid-draft"]'), "invalid draft warning shown");
+  });
+
+  const failed = results.filter((r) => r.status === "failed").length;
+  document.getElementById("summary").textContent = `${results.length - failed} of ${results.length} passed`;
+  window.__testReport = { passed: results.length - failed, failed, results };
+});
+</script>
+</body>
+</html>

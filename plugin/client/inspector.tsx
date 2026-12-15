@@ -10,15 +10,16 @@ import { usageLong, usageShort } from "../shared/usage";
 import { Permission } from "./inbox";
 import { WaitPanel } from "./wait";
 import { Reconcile } from "./reconcile";
-import type { Report } from "../shared/report";
+import { nextPlanFromNode, stripPlanBlocks, type Report } from "../shared/report";
 import { hasRejectFinding, MAX_REWORK_ROUNDS, reworkStatus } from "../shared/rework";
 import { DevPermissionRpc, DevTurnRpc } from "../shared/rpc";
-import { blinded, roleOf } from "../shared/templates";
+import { blinded, isCandidateGate, roleOf, VALIDATION_WALKTHROUGH } from "../shared/templates";
+import { NextFlowCard } from "./next-flow";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, pinnedProfile, Row, Section, StatusLabel, T, useAct, useUi } from "./ui";
 
 const FOLLOW_UPS = ["Summarize what changed since your last report.", "Show the primary source for each claim.", "Stop and report what you have now."];
 
-export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: string; navigation: PluginScreenProps["navigation"]; onGoInbox: () => void }) {
+export function Inspector({ f, id, navigation, onGoInbox, onStartedFlow }: { f: Flow; id: string; navigation: PluginScreenProps["navigation"]; onGoInbox: () => void; onStartedFlow: (flowId: string) => void }) {
   const { snap, theme } = useUi();
   const n = f.nodes[id];
   const [mode, setMode] = useState<"none" | "follow" | "fork" | "chat">("none");
@@ -27,10 +28,13 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
   const attempts = n.attempts.map((a) => f.attempts[a]);
   const agentId = [...attempts].reverse().map((a) => a.agentId).find(Boolean);
   const seat = n.spec.kind === "seat";
+  const decisionGate = n.spec.kind === "gate" && !!n.spec.select?.length && !isCandidateGate(f.nodes, n.spec);
   const open = Object.values(f.actions).find((a) => a.nodeId === id && a.status === "open");
   const perms = openPermissions(f, id);
   const closedPerms = Object.values(f.actions).filter((a) => a.nodeId === id && a.permission && a.status !== "open");
   const blind = blinded(f, id);
+  const nextPlan = seat ? nextPlanFromNode(n) : { status: "none" as const };
+  const summaryText = n.summary ? (nextPlan.status === "valid" ? stripPlanBlocks(n.summary) : n.summary) : "";
   return (
     <View style={{ gap: 12 }} testID="inspector">
       <View style={{ gap: 4 }}>
@@ -54,7 +58,15 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
       {n.spec.kind === "adapter" ? <WaitPanel f={f} n={n} /> : null}
       {seat && n.status === "unknown" && attempts.at(-1) ? <Reconcile f={f} opKey={attempts.at(-1)!.opKey} what={attempts.at(-1)!.via === "send" ? "message" : "launch"} needsAgent={attempts.at(-1)!.via === "launch"} /> : null}
       {perms.map((a) => <Permission key={a.id} f={f} a={a} />)}
-      {open && !open.permission ? <Card><T>{`${id} asked: ${open.question}`}</T><Btn label="Answer in Inbox" primary onPress={onGoInbox} /></Card> : null}
+      {decisionGate ? (
+        <Card testID="inspector-decision-gate" style={n.status === "needs_input" ? { borderColor: theme.colors.statusWarning } : undefined}>
+          <T bold>End-of-flow decision &amp; validation gate</T>
+          {n.spec.task.includes(VALIDATION_WALKTHROUGH) ? <T size="sm">{`Human validation walkthrough: ${VALIDATION_WALKTHROUGH}`}</T> : null}
+          <T size="sm" muted>{`Options: ${n.spec.select!.join(" · ")} · Reject`}</T>
+          {n.selected ? <T size="sm" bold tone={theme.colors.statusSuccess}>{`Recorded decision: ${n.selected}`}</T> : null}
+          {open && !open.permission ? <Row><Btn label="Answer in Inbox" primary onPress={onGoInbox} /></Row> : null}
+        </Card>
+      ) : open && !open.permission ? <Card><T>{`${id} asked: ${open.question}`}</T><Btn label="Answer in Inbox" primary onPress={onGoInbox} /></Card> : null}
       <ReworkPanel f={f} id={id} />
       {seat ? (
         <Row>
@@ -78,7 +90,14 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
         </Section>
       ) : null}
       {n.artifact ? <T size="sm" muted mono>{`Artifact r${n.artifact.rev} · ${n.artifact.digest}`}</T> : null}
-      {n.summary ? <Section title="Summary"><T>{n.summary}</T></Section> : null}
+      {summaryText ? <Section title="Summary"><T>{summaryText}</T></Section> : null}
+      {nextPlan.status === "valid" ? <NextFlowCard f={f} nodeId={id} plan={nextPlan.plan} onStartedFlow={onStartedFlow} testID="inspector-next-flow" buttonTestID="start-next-flow" /> : null}
+      {nextPlan.status === "invalid" ? (
+        <Card testID="inspector-invalid-draft" style={{ borderColor: theme.colors.statusWarning }}>
+          <T bold tone={theme.colors.statusWarning}>Next flow-plan draft is invalid</T>
+          <T size="sm" muted>{nextPlan.error}</T>
+        </Card>
+      ) : null}
       {seat ? (
         <Section title={`Findings of output r${n.outputRev} (${n.findings?.length ?? 0})`}>
           {n.findings?.length ? n.findings.map((x) => (
@@ -224,7 +243,7 @@ const ROLE_PRESETS: Record<string, Preset[]> = {
     { label: "Candidate: a check fails", report: (id) => ({ status: "done", summary: `${id} rewrote the tokenizer; one edge case still fails.`, findings: [check(id, false)] }) },
   ],
   judge: [{ label: "Judge: scores", report: (_id, f) => {
-    const cands = Object.values(f.nodes).find((n) => n.spec.select)?.spec.select ?? [];
+    const cands = Object.values(f.nodes).find((n) => isCandidateGate(f.nodes, n.spec))?.spec.select ?? [];
     return { status: "done", summary: `Recommends ${cands[0] ?? "none"} as the base.`, findings: cands.map((c, k) => ({ id: `F-judge-${c}`, claim: `Candidate ${c}: correctness ${k ? 3 : 5}/5, smallest change ${k ? 2 : 4}/5`, sources: [] })) };
   } }],
   verifier: [
@@ -251,6 +270,25 @@ const PRESETS: Preset[] = [
     { id: `F-${id}-2`, claim: `${id}: two vendors publish price lists.`, sources: ["https://example.org/prices"], limits: "Prices not verified." },
   ] }) },
   { label: "Done · reject finding", report: (id) => ({ status: "done", summary: `${id} found a failing check.`, findings: [{ ...check(id, false), verdict: "rejected" }] }) },
+  { label: "Done with next flow-plan", report: (id, f) => ({
+    status: "done",
+    summary: [
+      `Acceptance complete for ${id}. All checks verified; one follow-up item has a different goal and is drafted below.`,
+      "```flow-plan",
+      JSON.stringify({
+        version: 1,
+        goal: `Follow-up after ${f.id}: add telemetry and error alerts`,
+        done: "Metrics exported and alert tests pass",
+        maxActive: 2,
+        nodes: [
+          { id: "B1", kind: "seat", profile: "builder", task: "Add structured metrics and alert hooks", needs: [], required: true },
+          { id: "accept", kind: "seat", profile: "lead", task: "Verify metrics and alert coverage", needs: ["B1"], required: true },
+        ],
+      }),
+      "```",
+    ].join("\n"),
+    findings: [{ id: `F-${id}-1`, claim: "Acceptance verified and follow-up flow-plan drafted.", sources: [VALIDATION_WALKTHROUGH] }],
+  }) },
   { label: "Question with 2 options", report: (id) => ({ status: "question", question: `${id}: count low-price buyers separately?`, options: ["Yes, as a separate segment", "No, include them"], multi: false }) },
   { label: "Failed", report: () => ({ status: "failed", reason: "Simulated failure: no source reachable." }) },
 ];

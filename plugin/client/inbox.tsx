@@ -4,7 +4,7 @@ import { View } from "react-native";
 import type { Action, Flow } from "../shared/domain";
 import { openBlockers } from "../shared/domain";
 import { mergeBasis } from "../shared/delivery";
-import { blinded } from "../shared/templates";
+import { blinded, isCandidateGate, VALIDATION_WALKTHROUGH } from "../shared/templates";
 import { ONLY_THIS_CANDIDATE } from "./arena";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, Row, T, useAct, useUi } from "./ui";
 
@@ -86,7 +86,9 @@ function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId:
   const [text, setText] = useState("");
   const { run, err, busy } = useAct();
   const gate = f.nodes[a.nodeId]?.spec.kind === "gate";
-  const select = gate && !!f.nodes[a.nodeId].spec.select;
+  const hasSelect = gate && !!f.nodes[a.nodeId].spec.select?.length;
+  const candidateSelect = hasSelect && isCandidateGate(f.nodes, f.nodes[a.nodeId].spec);
+  const decisionSelect = hasSelect && !candidateSelect;
   const blocked = gate && openBlockers(f).length > 0;
   const attempt = f.attempts[a.attemptId];
   const choice = picks.join(", ") || undefined;
@@ -94,9 +96,9 @@ function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId:
   const send = (c?: string) => run({ type: "action.answered", flowId: f.id, actionId: a.id, version: a.version, choice: c, text: text.trim() });
   return (
     <Card testID={`inbox-${f.id}-${a.id}`}>
-      <T size="sm" muted>{`${f.id} › ${a.nodeId}${attempt ? ` · attempt ${attempt.n} · agent ${attempt.agentId ?? "?"}` : ""} · question v${a.version}`}</T>
-      <T bold>{select ? `Selection: ${a.question}` : gate ? `Approval: ${a.question}` : a.question}</T>
-      {select ? (
+      <T size="sm" muted>{`${f.id} › ${a.nodeId}${attempt ? ` · attempt ${attempt.n} · agent ${attempt.agentId ?? "?"}` : ""} · ${decisionSelect ? "decision gate" : "question"} v${a.version}`}</T>
+      <T bold>{candidateSelect ? `Selection: ${a.question}` : decisionSelect ? `Decision: ${a.question}` : gate ? `Approval: ${a.question}` : a.question}</T>
+      {candidateSelect ? (
         <>
           <T size="sm" muted>Candidates by blind label. Compare them in the flow first. Your pick is the only way a candidate goes on: a separate seat then verifies it.</T>
           <View accessibilityRole="radiogroup" style={{ gap: 6 }}>
@@ -107,6 +109,20 @@ function Answer({ f, a, onOpenFlow }: { f: Flow; a: Action; onOpenFlow: (flowId:
             <Btn label={picks[0] ? `Pick ${picks[0]}` : "Pick a candidate"} primary disabled={!picks[0] || busy} onPress={() => send(picks[0])} />
             <Btn label="No winner" disabled={busy} onPress={() => send("Reject")} />
             <Btn label="Compare in flow" onPress={() => onOpenFlow(f.id)} />
+          </View>
+        </>
+      ) : decisionSelect ? (
+        <>
+          {blocked ? <T>{f.nodes[a.nodeId].reason ?? "Release blocked."}</T> : null}
+          <T size="sm" muted>{a.question.includes(VALIDATION_WALKTHROUGH) ? `Complete human validation with ${VALIDATION_WALKTHROUGH}, review open decisions, then pick one option.` : "Review upstream evidence and pick one option."}</T>
+          <View accessibilityRole="radiogroup" style={{ gap: 6 }}>
+            {a.options.filter((o) => o !== "Reject").map((o) => <Option key={o} label={o} checked={picks[0] === o} onPress={() => setPicks(picks[0] === o ? [] : [o])} />)}
+          </View>
+          <Field label="Note (optional)" value={text} onChange={setText} multiline />
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Btn label={picks[0] ? `Choose: ${picks[0]}` : "Pick a decision"} primary disabled={!picks[0] || busy || blocked} onPress={() => send(picks[0])} />
+            <Btn label="Reject" disabled={busy} onPress={() => send("Reject")} />
+            <Btn label="Show in flow" onPress={() => onOpenFlow(f.id, a.nodeId)} />
           </View>
         </>
       ) : gate ? (

@@ -7,7 +7,7 @@ import { delivered, markStale, reopenGates, retryGate, upstreamArtifacts } from 
 import { ALLOW, APPROVE, attemptOfAgent, attemptOfOp, DENY, endTurn, lastAgent, midTurn, openAction, permitOfOp, reopenPermission, REJECT, resumeIfClear, setStatus, ZERO } from "./nodes";
 import { cleanup, deleteBranches, schedule } from "./schedule";
 import { applyCheck, checkNow, dueChecks, startWait } from "./waits";
-import { blinded, seatBranches } from "../../shared/templates";
+import { blinded, isCandidateGate, seatBranches } from "../../shared/templates";
 import { buildReworkPair } from "../../shared/rework";
 import { afterCheck, answerBlocker, closeBlockers, judgeCheck, releaseHold } from "./stops";
 
@@ -215,13 +215,14 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       }
       if (n.spec.kind === "gate") {
         // Approval is a choice, never parsed from free text, and it is tied to the exact upstream artifacts.
-        // A selection gate takes a candidate label from its options, never parsed from free text.
+        // A selection or decision gate takes an option from act.options, never parsed from free text.
+        const cand = isCandidateGate(f.nodes, n.spec);
         if (n.spec.select ? !ev.choice || !act.options.includes(ev.choice) : ev.choice !== APPROVE && ev.choice !== REJECT)
-          return reject(n.spec.select ? `Pick one of ${act.options.filter((o) => o !== REJECT).join(", ") || "no candidate"}, or ${REJECT} for no winner.` : `Choose ${APPROVE} or ${REJECT}.`);
+          return reject(n.spec.select ? `Pick one of ${act.options.filter((o) => o !== REJECT).join(", ") || "no option"}, or ${REJECT}${cand ? " for no winner" : ""}.` : `Choose ${APPROVE} or ${REJECT}.`);
         if (ev.choice !== REJECT && openBlockers(f).length) return reject(`${releaseHold(f, act.nodeId)} The gate cannot be approved until a check clears it.`);
         act.status = "answered";
         if (ev.choice !== REJECT) { n.approval = upstreamArtifacts(f, act.nodeId); n.selected = n.spec.select ? ev.choice : undefined; setStatus(n, "done", n.selected ? `You picked ${n.selected}.` : undefined); }
-        else setStatus(n, "failed", n.spec.select ? `No winner${ev.text ? `: ${ev.text}` : "."}` : `You declined the gate${ev.text ? `: ${ev.text}` : "."}`);
+        else setStatus(n, "failed", cand ? `No winner${ev.text ? `: ${ev.text}` : "."}` : `You declined the gate${ev.text ? `: ${ev.text}` : "."}`);
       } else {
         act.status = "answered";
         n.pendingSend = { text: [ev.choice, ev.text].filter(Boolean).join("\n"), opKey: `${f.id}:${act.id}:v${act.version}:answer` };

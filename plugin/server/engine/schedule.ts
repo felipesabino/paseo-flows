@@ -3,7 +3,7 @@ import type { Attempt, Command, Flow, Node } from "../../shared/domain";
 import { holdsSlot, TERMINAL } from "../../shared/domain";
 import { lastAgent, openAction, setStatus } from "./nodes";
 import { gateOptions } from "./gates";
-import { blinded, hideModel, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf, seatBranches, SHIP_SCRIPT } from "../../shared/templates";
+import { blinded, hideModel, isCandidateGate, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf, seatBranches, SHIP_SCRIPT } from "../../shared/templates";
 import { dueChecks, startWait } from "./waits";
 import { refreshGates, releaseHold } from "./stops";
 import { readyToMerge, seatBranch } from "../../shared/delivery";
@@ -84,7 +84,7 @@ export function dispatch(f: Flow, out: Command[]) {
     // An isolated seat runs in its own copy; the adapter must create it or refuse the launch.
     // The copy starts from the picked candidate, else the one isolated step it needs (e.g. recheck from fix), else the step it forks.
     const copyOf = (id: string) => f.nodes[id].attempts.filter((x) => f.attempts[x].via === "launch" && ISOLATED_ACCESS.includes(f.profiles[f.attempts[x].profile]?.access ?? "")).at(-1);
-    const picked = n.spec.needs.map((d) => f.nodes[d].selected).find(Boolean);
+    const picked = n.spec.needs.map((d) => f.nodes[d].selected).find((s): s is string => !!s && s in f.nodes);
     const isoNeeds = n.spec.needs.filter((d) => f.nodes[d].status === "done" && !blinded(f, d) && copyOf(d)); // a blind candidate never seeds a copy
     const base = picked ?? (isoNeeds.length === 1 ? isoNeeds[0] : undefined) ?? n.spec.forkOf;
     const from = base && copyOf(base);
@@ -154,7 +154,7 @@ function roleBrief(f: Flow, id: string, role: NonNullable<ReturnType<typeof role
   const n = f.nodes[id];
   const provider = Object.values(f.profiles).find((p) => p.id === n.spec.profile)?.provider ?? "";
   const pstack = role.pstack && PROVIDER_CAPS[provider]?.includes("pstack") ? ` ${role.pstack}` : "";
-  const sources = from.flatMap((d) => (f.nodes[d].spec.select ? (f.nodes[d].selected ? [f.nodes[d].selected!] : []) : [d]));
+  const sources = from.flatMap((d) => (isCandidateGate(f.nodes, f.nodes[d].spec) ? (f.nodes[d].selected ? [f.nodes[d].selected!] : []) : [d]));
   const inputs = sources.map((d) => f.nodes[d]).filter((x) => x.artifact).flatMap((x) => {
     // A blind candidate's own text could name its model or point at its commits (trailers): hide both.
     const t = blinded(f, x.spec.id) ? (s: string) => hideModel(s).replace(COMMIT, "[commit]") : (s: string) => s;

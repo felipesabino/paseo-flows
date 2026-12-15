@@ -1,7 +1,7 @@
 import { isEnabled, type Plan, type Profile } from "../../shared/domain";
 import { latestProfiles } from "../../shared/profiles";
 
-export type PlanCheck = { ok: true; order: string[] } | { ok: false; errors: string[] };
+export type PlanCheck = { ok: true; order: string[]; warnings: string[] } | { ok: false; errors: string[] };
 
 /** Rejects duplicate ids, missing dependencies, missing profiles or adapters, and cycles. Returns a topological order. */
 export function checkPlan(plan: Plan, profiles: Profile[]): PlanCheck {
@@ -43,5 +43,11 @@ export function checkPlan(plan: Plan, profiles: Profile[]): PlanCheck {
     const stuck = plan.nodes.filter((n) => !order.includes(n.id)).map((n) => n.id);
     return { ok: false, errors: [`The plan has a cycle through: ${stuck.join(", ")}.`] };
   }
-  return { ok: true, order };
+  const warnings: string[] = [];
+  for (const n of plan.nodes) {
+    if (n.kind !== "seat") continue;
+    if (!n.done && !n.check) warnings.push(`Seat "${n.id}" has no done criterion or structured check.`);
+    else if (!n.check) warnings.push(`Seat "${n.id}" has no structured check (deliverable and verify).`);
+  }
+  return { ok: true, order, warnings };
 }

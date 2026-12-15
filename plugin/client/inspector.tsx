@@ -11,6 +11,7 @@ import { Permission } from "./inbox";
 import { WaitPanel } from "./wait";
 import { Reconcile } from "./reconcile";
 import type { Report } from "../shared/report";
+import { hasRejectFinding, MAX_REWORK_ROUNDS, reworkStatus } from "../shared/rework";
 import { DevPermissionRpc, DevTurnRpc } from "../shared/rpc";
 import { blinded, roleOf } from "../shared/templates";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, pinnedProfile, Row, Section, StatusLabel, T, useAct, useUi } from "./ui";
@@ -18,7 +19,7 @@ import { Btn, Card, ErrorText, Field, Option, Outgoing, pinnedProfile, Row, Sect
 const FOLLOW_UPS = ["Summarize what changed since your last report.", "Show the primary source for each claim.", "Stop and report what you have now."];
 
 export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: string; navigation: PluginScreenProps["navigation"]; onGoInbox: () => void }) {
-  const { snap } = useUi();
+  const { snap, theme } = useUi();
   const n = f.nodes[id];
   const [mode, setMode] = useState<"none" | "follow" | "fork" | "chat">("none");
   if (!n) return null;
@@ -36,7 +37,12 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
         <T size="sm" muted>{`${n.spec.kind === "seat" ? "Seat" : n.spec.kind === "gate" ? "Human gate" : n.spec.kind === "join" ? "Join point" : "Adapter step"} · ${f.id}`}</T>
         <T size="lg" bold>{`${id} · ${n.spec.task}`}</T>
         {n.spec.done ? <T size="sm" muted>{`Step done when: ${n.spec.done}`}</T> : null}
-        <StatusLabel status={n.status} />
+        {n.spec.check ? <T size="sm" muted mono>{`Check: ${n.spec.check.deliverable} · ${n.spec.check.verify}`}</T> : null}
+        <Row>
+          <StatusLabel status={n.status} />
+          {hasRejectFinding(n) ? <T size="sm" bold tone={theme.colors.statusDanger}>Verifier rejected</T> : null}
+          {n.spec.rework ? <T size="sm" bold tone={theme.colors.accent}>{`Rework ${n.spec.rework.role} · round ${n.spec.rework.round}/${MAX_REWORK_ROUNDS}`}</T> : null}
+        </Row>
         {n.reason ? <T muted>{n.reason}</T> : null}
         {n.spec.forkOf ? <T size="sm" muted>{`Forked from ${n.spec.forkOf}. The fork edge is history: it never blocks scheduling.`}</T> : null}
         {n.spec.needs.length ? <T size="sm" muted>{`Waits on ${n.spec.needs.map((d) => `${d} (${f.nodes[d]?.status})`).join(", ")}`}</T> : null}
@@ -49,6 +55,7 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
       {seat && n.status === "unknown" && attempts.at(-1) ? <Reconcile f={f} opKey={attempts.at(-1)!.opKey} what={attempts.at(-1)!.via === "send" ? "message" : "launch"} needsAgent={attempts.at(-1)!.via === "launch"} /> : null}
       {perms.map((a) => <Permission key={a.id} f={f} a={a} />)}
       {open && !open.permission ? <Card><T>{`${id} asked: ${open.question}`}</T><Btn label="Answer in Inbox" primary onPress={onGoInbox} /></Card> : null}
+      <ReworkPanel f={f} id={id} />
       {seat ? (
         <Row>
           <Btn label="Follow up" selected={mode === "follow"} onPress={() => setMode(mode === "follow" ? "none" : "follow")} disabled={!agentId || blind} />
@@ -75,19 +82,95 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
       {seat ? (
         <Section title={`Findings of output r${n.outputRev} (${n.findings?.length ?? 0})`}>
           {n.findings?.length ? n.findings.map((x) => (
-            <Card key={x.id}>
+            <Card key={x.id} style={x.verdict === "rejected" ? { borderColor: theme.colors.statusDanger } : undefined}>
               <T size="sm" mono muted>{x.id}</T>
               <T>{x.claim}</T>
               <T size="sm" muted>{`Sources: ${x.sources.join(", ") || "none"}`}</T>
               {x.limits ? <T size="sm" muted>{`Limits: ${x.limits}`}</T> : null}
               {x.repro ? <T size="sm" muted mono>{`$ ${x.repro} · expected ${x.expected ?? "?"} · actual ${x.actual ?? "?"}`}</T> : null}
-              {x.verdict ? <T size="sm" bold>{`Verdict: ${x.verdict}`}</T> : null}
+              {x.verdict ? <T size="sm" bold tone={x.verdict === "rejected" ? theme.colors.statusDanger : x.verdict === "passed" ? theme.colors.statusSuccess : undefined}>{`Verdict: ${x.verdict}`}</T> : null}
             </Card>
           )) : <T size="sm" muted>No findings yet.</T>}
         </Section>
       ) : null}
     </View>
   );
+}
+
+function ReworkPanel({ f, id }: { f: Flow; id: string }) {
+  const { theme } = useUi();
+  const [note, setNote] = useState("");
+  const { run, err, busy } = useAct();
+  const n = f.nodes[id];
+  const rw = reworkStatus(f, id);
+  if (!n || rw.kind === "none") return null;
+  const isGate = n.spec.kind === "gate";
+  const reopenBtn = isGate ? (
+    <Btn label="Reopen gate" disabled={busy} testID="reopen-gate-btn" onPress={() => void run({ type: "node.retry", flowId: f.id, nodeId: id })} />
+  ) : null;
+
+  if (rw.kind === "ready") {
+    return (
+      <Card testID="rework-panel" style={{ borderColor: theme.colors.statusWarning }}>
+        <T bold>{rw.trigger === "gate" ? "Gate rejected · Rework available" : "Verifier rejected · Rework available"}</T>
+        <T size="sm" muted>{`Adds ${rw.fixId} (fork of ${rw.authorId}, with the findings as its task) then ${rw.recheckId} (fork of ${rw.verifierId}, waits on the fix).${rw.trigger === "gate" ? ` Reopens ${id} once the recheck finishes.` : ""}`}</T>
+        <Field label="Extra guidance for the fix seat (optional)" placeholder="Optional note added to the fix task…" value={note} onChange={setNote} multiline testID="rework-note" />
+        <Row>
+          <Btn
+            label={`Rework: fix & recheck (round ${rw.round} of ${rw.max})`}
+            primary
+            disabled={busy}
+            testID="rework-btn"
+            onPress={async () => {
+              const ok = await run({ type: "node.rework", flowId: f.id, nodeId: id, ...(note.trim() ? { note: note.trim() } : {}) });
+              if (ok) setNote("");
+            }}
+          />
+          {reopenBtn}
+        </Row>
+        <ErrorText text={err} />
+      </Card>
+    );
+  }
+  if (rw.kind === "in_progress") {
+    return (
+      <Card testID="rework-panel" style={{ borderColor: theme.colors.accent }}>
+        <T bold tone={theme.colors.accent}>{`Rework round ${rw.round} of ${rw.max} in progress`}</T>
+        <T size="sm" muted>{`Running ${rw.fixId} → ${rw.recheckId}. A second rework cannot start until this pair finishes.`}</T>
+      </Card>
+    );
+  }
+  if (rw.kind === "completed") {
+    return (
+      <Card testID="rework-panel">
+        <T bold>{rw.passed ? `Rework round ${rw.round} passed` : `Rework round ${rw.round} rejected`}</T>
+        <T size="sm" muted>{rw.passed ? `${rw.recheckId} passed verification.` : `Select ${rw.recheckId} to start round ${rw.round + 1} of ${rw.max}.`}</T>
+      </Card>
+    );
+  }
+  if (rw.kind === "capped") {
+    return (
+      <Card testID="rework-panel" style={{ borderColor: theme.colors.statusDanger }}>
+        <T bold tone={theme.colors.statusDanger}>{`Rework limit reached (${rw.rounds} of ${rw.max} rounds)`}</T>
+        <T size="sm" muted>{`At most ${rw.max} rework rounds per step (${rw.target}). Fork or follow up manually to continue.`}</T>
+        <Row>
+          <Btn label={`Rework limit reached (${rw.rounds}/${rw.max})`} disabled testID="rework-capped-btn" onPress={() => {}} />
+          {reopenBtn}
+        </Row>
+        <ErrorText text={err} />
+      </Card>
+    );
+  }
+  return isGate ? (
+    <Card testID="rework-panel">
+      <T bold>Gate rejected</T>
+      <T size="sm" muted>{rw.reason}</T>
+      <Row>
+        <Btn label="Reopen gate" primary disabled={busy} testID="reopen-gate-btn" onPress={() => void run({ type: "node.retry", flowId: f.id, nodeId: id })} />
+      </Row>
+      <ErrorText text={err} />
+    </Card>
+  ) : null;
 }
 
 function FollowUp({ f, id, onDone }: { f: Flow; id: string; onDone: () => void }) {
@@ -145,8 +228,8 @@ const ROLE_PRESETS: Record<string, Preset[]> = {
     return { status: "done", summary: `Recommends ${cands[0] ?? "none"} as the base.`, findings: cands.map((c, k) => ({ id: `F-judge-${c}`, claim: `Candidate ${c}: correctness ${k ? 3 : 5}/5, smallest change ${k ? 2 : 4}/5`, sources: [] })) };
   } }],
   verifier: [
-    { label: "Verifier: checks pass", report: (id) => ({ status: "done", summary: "Reran the selected candidate's checks in a clean copy: all pass.", findings: [check(id, true)] }) },
-    { label: "Verifier: a check fails", report: (id) => ({ status: "done", summary: "Reran the selected candidate's checks in a clean copy: one fails.", findings: [check(id, false)] }) },
+    { label: "Verifier: checks pass", report: (id) => ({ status: "done", summary: "Reran the selected candidate's checks in a clean copy: all pass.", findings: [{ ...check(id, true), verdict: "passed" }] }) },
+    { label: "Verifier: a check fails", report: (id) => ({ status: "done", summary: "Reran the selected candidate's checks in a clean copy: one fails.", findings: [{ ...check(id, false), verdict: "rejected" }] }) },
   ],
   reviewer: [
     { label: "Reviewer: 2 findings with repro", report: (id) => ({ status: "done", summary: `${id} ran two probes in its copy.`, findings: [
@@ -167,6 +250,7 @@ const PRESETS: Preset[] = [
     { id: `F-${id}-1`, claim: `${id}: a public registry lists paying buyers of French data.`, sources: ["https://example.org/registry"], limits: "Simulated source." },
     { id: `F-${id}-2`, claim: `${id}: two vendors publish price lists.`, sources: ["https://example.org/prices"], limits: "Prices not verified." },
   ] }) },
+  { label: "Done · reject finding", report: (id) => ({ status: "done", summary: `${id} found a failing check.`, findings: [{ ...check(id, false), verdict: "rejected" }] }) },
   { label: "Question with 2 options", report: (id) => ({ status: "question", question: `${id}: count low-price buyers separately?`, options: ["Yes, as a separate segment", "No, include them"], multi: false }) },
   { label: "Failed", report: () => ({ status: "failed", reason: "Simulated failure: no source reachable." }) },
 ];

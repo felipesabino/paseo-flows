@@ -16,6 +16,8 @@ const flowId = z.string().min(1);
 export const UserActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("action.answered"), key, flowId, actionId: z.string(), version: z.number().int(), choice: z.string().optional(), text: z.string().max(4000) }),
   z.object({ type: z.literal("node.followup"), key, flowId, nodeId: z.string(), text: z.string().min(1).max(4000) }),
+  z.object({ type: z.literal("node.retry"), key, flowId, nodeId: z.string(), reason: z.string().max(1000).optional() }),
+  z.object({ type: z.literal("node.rework"), key, flowId, nodeId: z.string(), note: z.string().max(2000).optional() }),
   z.object({ type: z.literal("node.forked"), key, flowId, node: PlanNodeSchema }),
   z.object({ type: z.literal("node.added"), key, flowId, node: PlanNodeSchema }),
   z.object({ type: z.literal("merge.previewed"), key, flowId, mergeId: z.string(), decisions: z.record(z.string(), z.enum(["accept", "defer", "reject", "challenge"])) }),

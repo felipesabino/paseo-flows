@@ -17,7 +17,7 @@ export const REPORT_TOOL = "flow_report";
 export const ReportToolInput = z.object({
   status: z.enum(["done", "question", "failed"]),
   summary: z.string().optional().describe("done: 2-4 sentences"),
-  findings: z.array(FindingSchema).optional().describe("done: one claim each, with sources and limits; may be empty"),
+  findings: z.array(FindingSchema).optional().describe("done: one claim each, with sources and limits; verifier seats set verdict 'passed' or 'rejected'; may be empty"),
   question: z.string().optional().describe("question: what you need decided"),
   options: z.array(z.string()).optional().describe("question: 2-6 short options"),
   multi: z.boolean().optional().describe("question: true if several options may be picked"),
@@ -31,7 +31,7 @@ export const REPORT_CONTRACT = [
   '{"status":"done","summary":"<2-4 sentences>","findings":[{"id":"F-<step>-1","claim":"<one claim>","sources":["<url or source id>"],"limits":"<what is not verified>"}]}',
   "```",
   'If you need a decision, use {"status":"question","question":"...","options":["...","..."],"multi":false} instead. If you cannot finish, use {"status":"failed","reason":"..."}.',
-  "An empty findings list is a valid result when you found no evidence. Do not invent sources.",
+  "An empty findings list is a valid result when you found no evidence. Do not invent sources. Verifier seats: set verdict \"rejected\" on any finding that fails a check (or \"passed\" when it passes).",
 ].join("\n");
 
 /** Reads the last flow-report block. Missing or invalid means the turn did not report: never treated as done. */
@@ -57,11 +57,12 @@ export const planContract = (goal: string, profiles: Pick<Profile, "id" | "role"
   "Use only these profiles:",
   ...profiles.map(profileLine),
   "Aim for finished work, not a first draft: the plan should end with nothing left for this chat to do by hand.",
+  "Each seat must name a deliverable and a verification check. Put them in a `check` object: `{\"deliverable\":\"<repo-relative path>\",\"verify\":\"<command or criterion>\"}`. The seat's deliverable must be committed on its branch with a clean tree, or the engine rejects it.",
   "End the plan with one acceptance seat that needs every other step: lead if listed, else a review profile. Its task: compare the evidence with the plan's done, opening each screenshot from its branch (git show <branch>:<path>), then report what is complete, what is missing, and each open decision with a recommendation.",
   "A seat that checks one other seat's work starts from that seat's branch. When a step needs a running app, tell it to reuse the method an earlier step reported.",
   "Reply with exactly one fenced block tagged flow-plan that holds JSON, for example:",
   "```flow-plan",
-  '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"...","done":"<how we know this step is finished>"},{"id":"accept","kind":"seat","profile":"lead","task":"Compare the evidence with done; list what is missing and the open decisions","needs":["B1"]}]}',
+  '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"...","done":"<how we know this step is finished>","check":{"deliverable":"src/feature.ts","verify":"npm test -- feature.test.ts passes"}},{"id":"accept","kind":"seat","profile":"lead","task":"Compare the evidence with done; list what is missing and the open decisions","needs":["B1"]}]}',
   "```",
 ].join("\n");
 

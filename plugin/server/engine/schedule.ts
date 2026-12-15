@@ -82,11 +82,11 @@ export function dispatch(f: Flow, out: Command[]) {
     f.budget.launchesUsed += 1;
     setStatus(n, "launching");
     // An isolated seat runs in its own copy; the adapter must create it or refuse the launch.
-    // The copy starts from the picked candidate, else the step it forks, else the one isolated step it needs.
+    // The copy starts from the picked candidate, else the one isolated step it needs (e.g. recheck from fix), else the step it forks.
     const copyOf = (id: string) => f.nodes[id].attempts.filter((x) => f.attempts[x].via === "launch" && ISOLATED_ACCESS.includes(f.profiles[f.attempts[x].profile]?.access ?? "")).at(-1);
     const picked = n.spec.needs.map((d) => f.nodes[d].selected).find(Boolean);
     const isoNeeds = n.spec.needs.filter((d) => f.nodes[d].status === "done" && !blinded(f, d) && copyOf(d)); // a blind candidate never seeds a copy
-    const base = picked ?? n.spec.forkOf ?? (isoNeeds.length === 1 ? isoNeeds[0] : undefined);
+    const base = picked ?? (isoNeeds.length === 1 ? isoNeeds[0] : undefined) ?? n.spec.forkOf;
     const from = base && copyOf(base);
     const isolation = ISOLATED_ACCESS.includes(profile.access) ? { isolation: { access: profile.access, key: `${f.id}/${a.id}`, ...(from ? { from: `${f.id}/${from}` } : {}) } } : {};
     // A seat judging blind candidates gets their diffs from Flows, never their commits (issue 30).
@@ -113,8 +113,13 @@ export function newAttempt(f: Flow, nodeId: string, via: Attempt["via"], opKey: 
 const COMMIT = /\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g;
 
 /** A seat's own done criterion, if the plan gives one, then the flow's, labelled so a seat does not take it as its own. */
-const doneLines = (f: Flow, s: Flow["nodes"][string]["spec"]) =>
-  [`Your task: ${s.task}`, s.done ? `Your step is done when: ${s.done}` : "", `The whole flow is done when: ${f.plan.done}`];
+const doneLines = (f: Flow, s: Flow["nodes"][string]["spec"]) => [
+  `Your task: ${s.task}`,
+  s.done ? `Your step is done when: ${s.done}` : "",
+  s.check ? `Deliverable: ${s.check.deliverable}. Verify: ${s.check.verify}` : "",
+  `The whole flow is done when: ${f.plan.done}`,
+  s.check ? "Commit your deliverable on this branch and leave the working tree clean before you report." : "",
+];
 /**
  * A profile's instructions, pinned with the flow's version of it. Arena candidates get none: they must get the same brief,
  * so the comparison is fair. The Profiles screen says so.

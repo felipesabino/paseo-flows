@@ -19,7 +19,8 @@ import { DEMO_PLANS, DryAdapter, type DryCheck, type DryOp, dryScript } from "./
 import { DRY_OPS } from "../shared/rpc";
 import { Store } from "./store";
 import { log } from "./log";
-import { admitPlan, blinded, hostCaps } from "../shared/templates";
+import { admitPlan, blinded, branchFor, hostCaps, ISOLATED_ACCESS } from "../shared/templates";
+import { findWorktree, seatRepoState } from "./seat-repo";
 
 /** Default profiles from handoff contract 3. Saving one creates a new version. A seed id missing from the store is added at start. */
 const SEED: Omit<Profile, "v">[] = [
@@ -335,10 +336,33 @@ export class FlowsRuntime {
     if (outcome.kind !== "completed") {
       return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: outcome.kind === "canceled" ? "canceled" : "failed", error: outcome.error?.message ?? outcome.reason, usage } as Omit<EngineEvent, "at">);
     }
-    if (tool) return this.applyReport(flowId, agentId, turnId, tool, usage, "tool");
+    const repo = await this.checkSeatRepo(flowId, agentId).catch((e) => { log.error("repo check failed", e); return undefined; });
+    if (tool) return this.applyReport(flowId, agentId, turnId, tool, usage, "tool", repo);
     const r = parseReport(await lastTurnText(paseo, agentId));
     if (!r.ok) return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: "failed", error: `${r.error} The flow_report tool was not called either.`, usage } as Omit<EngineEvent, "at">);
-    return this.applyReport(flowId, agentId, turnId, r.report, usage, "block");
+    return this.applyReport(flowId, agentId, turnId, r.report, usage, "block", repo);
+  }
+
+  /** Check if the seat's isolated copy has committed work and a clean tree. Skips seats without `spec.check` or non-isolated access. */
+  private async checkSeatRepo(flowId: string, agentId: string): Promise<{ committed: boolean; clean: boolean; detail?: string } | undefined> {
+    const f = this.store.state.flows[flowId];
+    if (!f) return undefined;
+    const attempt = Object.values(f.attempts).filter((a) => a.agentId === agentId).sort((a, b) => b.n - a.n)[0];
+    if (!attempt) return undefined;
+    const node = f.nodes[attempt.nodeId];
+    if (!node?.spec.check) return undefined;
+    const profile = f.profiles[attempt.profile];
+    if (!profile || !ISOLATED_ACCESS.includes(profile.access)) return undefined;
+    const cwd = f.origin.cwd;
+    if (!cwd) return undefined;
+    const branch = branchFor(`${f.id}/${attempt.id}`);
+    try {
+      const seatCwd = await findWorktree(cwd, branch);
+      if (!seatCwd) return undefined;
+      return await seatRepoState(seatCwd, node.spec.check.deliverable);
+    } catch {
+      return undefined;
+    }
   }
 
   // ---------- dry run only ----------
@@ -394,7 +418,7 @@ export class FlowsRuntime {
     return { deleted: true };
   }
 
-  private applyReport(flowId: string, agentId: string, turnId: string, rep: Report, usage?: TurnUsage, via?: "tool" | "block") {
+  private applyReport(flowId: string, agentId: string, turnId: string, rep: Report, usage?: TurnUsage, via?: "tool" | "block", repo?: { committed: boolean; clean: boolean; detail?: string }) {
     const key = `turn:${agentId}:${turnId}`;
     if (rep.status === "question") return this.ingest({ type: "turn.asked", key, flowId, agentId, turnId, question: rep.question, options: rep.options, multi: rep.multi, usage, via } as Omit<EngineEvent, "at">);
     if (rep.status === "failed") return this.ingest({ type: "turn.completed", key, flowId, agentId, turnId, outcome: "failed", error: rep.reason, usage, via } as Omit<EngineEvent, "at">);
@@ -405,7 +429,7 @@ export class FlowsRuntime {
     return this.ingest({
       type: "turn.completed", key, flowId, agentId, turnId, outcome: "completed", predicateMet: true,
       artifact: { uri: `flows://${flowId}/${node}/${rev}`, digest: `sha256:${createHash("sha256").update(body).digest("hex").slice(0, 16)}`, rev },
-      findings: rep.findings, summary: rep.summary, usage, via,
+      findings: rep.findings, summary: rep.summary, usage, via, ...(repo ? { repo } : {}),
     } as Omit<EngineEvent, "at">);
   }
 }

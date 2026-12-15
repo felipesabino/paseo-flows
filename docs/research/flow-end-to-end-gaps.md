@@ -188,7 +188,7 @@ Each has a recommendation. Accept all with "all recs".
 
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
-| D1 | Open the PR automatically, or only after a human merge gate? | **Gate, then push.** The PR node sits behind an approve gate. | Every plugin origin asked for approval before push (5 of 5). |
+| D1 | Open the PR automatically, or only after a human merge gate? | **Automatic push, PR and merge; no human gate (Felipe's override, 2026-12-15).** | Every plugin origin asked for approval before push (5 of 5). |
 | D2 | Rework: automatic fix-and-recheck, or a button the user presses? | **Button, offered after a verifier's negative finding or a gate REJECT. Cap 2 rounds.** | Matches `max_loops: 2` in the Playbooks example (N5). Keeps the human in the loop. Automatic rework is a later change. |
 | D3 | Done as text, or structured `{deliverable, check}`? | **Add an optional `check` field. Keep the text for display.** Do not lint text. | Structure gives the engine something to test. Text lint is brittle. |
 | D4 | Branch cleanup and plugin reload: inside the flow, or outside? | **Branch cleanup inside the PR adapter. Reload stays manual, with a checklist line.** | Reload depends on the host (3 of 5 origins). Cleanup is scriptable. |
@@ -251,7 +251,7 @@ Self-check by the step agent against the plan's done items. An independent accep
 3. Build first: a PR and merge node (change 1, 7 h) and a done-check field (change 2, 9 h). Trace resume before any fix.
 
 **Open decisions (recommendation for each; accept all with "all recs"):**
-- D1: Open the PR behind an approve gate. Rec: gate, then push.
+- D1: Automatic push, PR and merge; no human gate (Felipe's override, 2026-12-15).
 - D2: Rework is a button after a verifier's negative finding or a gate REJECT, capped at 2 rounds. Rec: button, not automatic.
 - D3: Add an optional structured `check` field and keep the text. Rec: add field, do not lint text.
 - D4: Branch cleanup inside the PR adapter; reload stays manual. Rec: as stated.

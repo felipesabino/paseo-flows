@@ -20,6 +20,7 @@ import { DRY_OPS } from "../shared/rpc";
 import { Store } from "./store";
 import { log } from "./log";
 import { admitPlan, blinded, branchFor, hostCaps, ISOLATED_ACCESS } from "../shared/templates";
+import { findWorktree, seatRepoState } from "./seat-repo";
 
 /** Default profiles from handoff contract 3. Saving one creates a new version. A seed id missing from the store is added at start. */
 const SEED: Omit<Profile, "v">[] = [
@@ -342,27 +343,23 @@ export class FlowsRuntime {
     return this.applyReport(flowId, agentId, turnId, r.report, usage, "block", repo);
   }
 
-  /** Check if the seat's isolated copy has committed work and a clean tree. Non-isolated seats return undefined (accepted). */
+  /** Check if the seat's isolated copy has committed work and a clean tree. Skips seats without `spec.check` or non-isolated access. */
   private async checkSeatRepo(flowId: string, agentId: string): Promise<{ committed: boolean; clean: boolean; detail?: string } | undefined> {
     const f = this.store.state.flows[flowId];
     if (!f) return undefined;
     const attempt = Object.values(f.attempts).filter((a) => a.agentId === agentId).sort((a, b) => b.n - a.n)[0];
     if (!attempt) return undefined;
+    const node = f.nodes[attempt.nodeId];
+    if (!node?.spec.check) return undefined;
     const profile = f.profiles[attempt.profile];
     if (!profile || !ISOLATED_ACCESS.includes(profile.access)) return undefined;
     const cwd = f.origin.cwd;
     if (!cwd) return undefined;
     const branch = branchFor(`${f.id}/${attempt.id}`);
     try {
-      const git = async (...args: string[]) => (await execCommand("git", args, { cwd, timeout: 10_000 })).stdout;
-      const diff = (await git("diff", "--name-only", `refs/heads/${branch}`)).trim();
-      const untracked = (await git("ls-files", "--others", "--exclude-standard", `--with-tree=refs/heads/${branch}`)).trim();
-      const clean = !diff && !untracked;
-      const headFiles = (await git("log", "-1", "--format=", "--name-only", `refs/heads/${branch}`)).trim();
-      const committed = !!headFiles;
-      if (!committed) return { committed: false, clean, detail: `No committed changes on branch ${branch}.` };
-      if (!clean) return { committed: true, clean: false, detail: `Uncommitted changes on branch ${branch}: ${(diff || untracked).split("\n").slice(0, 5).join(", ")}` };
-      return { committed: true, clean: true };
+      const seatCwd = await findWorktree(cwd, branch);
+      if (!seatCwd) return undefined;
+      return await seatRepoState(seatCwd, node.spec.check.deliverable);
     } catch {
       return undefined;
     }

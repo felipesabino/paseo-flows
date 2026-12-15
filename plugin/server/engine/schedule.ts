@@ -3,7 +3,7 @@ import type { Attempt, Command, Flow, Node } from "../../shared/domain";
 import { holdsSlot, TERMINAL } from "../../shared/domain";
 import { lastAgent, openAction, setStatus } from "./nodes";
 import { gateOptions } from "./gates";
-import { blinded, hideModel, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf } from "../../shared/templates";
+import { blinded, hideModel, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf, seatBranches, SHIP_SCRIPT } from "../../shared/templates";
 import { dueChecks, startWait } from "./waits";
 import { refreshGates, releaseHold } from "./stops";
 import { readyToMerge, seatBranch } from "../../shared/delivery";
@@ -41,7 +41,11 @@ export function schedule(f: Flow, now: number, out: Command[]) {
   if (f.state === "running") dispatch(f, out);
   dueChecks(f, now, out); // a new wait is checked at once, not at the next tick
   refreshGates(f);
-  if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) { f.state = "done"; if (!readyToMerge(f)) cleanup(f, out); }
+  if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) {
+    f.state = "done";
+    if (shipAutoDelete(f, out)) { /* cleanup and branch deletion handled */ }
+    else if (!readyToMerge(f)) cleanup(f, out);
+  }
 }
 
 /** Archive the seat copies once the flow's output is delivered, or on cancel (committed work stays on their branches). Until
@@ -156,4 +160,22 @@ function roleBrief(f: Flow, id: string, role: NonNullable<ReturnType<typeof role
   });
   return [`Goal: ${f.plan.goal}`, `Role ${role.id}@v${role.v}: ${role.brief}${pstack}`, ...doneLines(f, n.spec),
     inputs.length ? `Inputs:\n${inputs.join("\n")}` : "", instructionLine(f, n), "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
+}
+
+/** Shared helper: request branch deletion. Called from reduce (user request) and schedule (ship auto-delete). */
+export function deleteBranches(f: Flow, list: string[], out: Command[]) {
+  const n = (f.branches?.n ?? 0) + 1;
+  f.branches = { status: "deleting", list, n, opKey: `${f.id}:delete-branches:${n}` };
+  cleanup(f, out, true);
+  out.push({ kind: "delete_branches", opKey: f.branches.opKey, flowId: f.id, branches: list });
+}
+
+/** After a successful ship flow (every node done, at least one adapter runs SHIP_SCRIPT), auto-delete seat branches. */
+function shipAutoDelete(f: Flow, out: Command[]): boolean {
+  if (!Object.values(f.nodes).every((n) => n.status === "done")) return false;
+  if (!Object.values(f.nodes).some((n) => n.spec.kind === "adapter" && typeof n.spec.adapter === "object" && n.spec.adapter.script === SHIP_SCRIPT)) return false;
+  const list = seatBranches(f);
+  if (!list.length) return false;
+  deleteBranches(f, list, out);
+  return true;
 }

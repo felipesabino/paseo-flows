@@ -5,7 +5,7 @@ import { checkPlan } from "./plan";
 import { composeDelivery, mergeBasis } from "../../shared/delivery";
 import { delivered, markStale, reopenGates, upstreamArtifacts } from "./gates";
 import { ALLOW, APPROVE, attemptOfAgent, attemptOfOp, DENY, endTurn, lastAgent, midTurn, openAction, permitOfOp, reopenPermission, REJECT, resumeIfClear, setStatus, ZERO } from "./nodes";
-import { cleanup, schedule } from "./schedule";
+import { cleanup, deleteBranches, schedule } from "./schedule";
 import { applyCheck, checkNow, dueChecks, startWait } from "./waits";
 import { blinded, seatBranches } from "../../shared/templates";
 import { afterCheck, answerBlocker, closeBlockers, judgeCheck, releaseHold } from "./stops";
@@ -289,15 +289,11 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       break;
     }
     case "branches.delete_requested": {
-      // Issue 31: only a finished flow; the list is fixed now, so the adapter deletes exactly what you confirmed.
       if (f.state !== "done" && f.state !== "cancelled") return reject("Finish or cancel the flow before you delete its seat branches.");
       const list = seatBranches(f);
       if (!list.length) return reject("This flow has no seat branches.");
       if (f.branches?.status === "deleting") break;
-      const n = (f.branches?.n ?? 0) + 1;
-      f.branches = { status: "deleting", list, n, opKey: `${f.id}:delete-branches:${n}` };
-      cleanup(f, out, true); // a checked-out copy blocks its branch deletion; the outbox runs in order
-      out.push({ kind: "delete_branches", opKey: f.branches.opKey, flowId: f.id, branches: list });
+      deleteBranches(f, list, out);
       break;
     }
     case "branches.deleted": {

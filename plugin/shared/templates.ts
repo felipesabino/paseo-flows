@@ -1,6 +1,6 @@
 // Arena and Interrogate as versioned plan generators. They emit ordinary plan nodes (seats, joins, gates); the engine
 // knows no template. Roles are pinned "id@vN" in the plan, so a running flow never changes under you.
-import type { Capability, Flow, Plan, PlanNode, Profile, Role } from "./domain";
+import type { Capability, Flow, Plan, PlanNode, Profile, Role, ScriptRef } from "./domain";
 import { pickProfile } from "./profiles";
 
 /** The operator's launch cap. A plan (and so the origin chat that proposes it) cannot raise it. Handoff: limits.managedLaunches. */
@@ -46,6 +46,7 @@ export const JUDGE_ACCESS = ["reports", ...ISO];
 export const TEMPLATE_DEFAULTS = {
   "arena@v1": { candidates: { wants: ["builder", "challenger"], access: ISO }, judge: { wants: ["challenger"], access: JUDGE_ACCESS }, verify: { wants: ["verifier"], access: ISO } },
   "interrogate@v1": { reviewers: { wants: ["challenger", "verifier"], access: ISO }, repro: { wants: ["verifier"], access: ISO } },
+  "ship@v1": { accept: { wants: ["verifier"], access: ISO } },
 } satisfies Record<string, Record<string, { wants: string[]; access: readonly string[] }>>;
 const A = TEMPLATE_DEFAULTS["arena@v1"], I = TEMPLATE_DEFAULTS["interrogate@v1"];
 
@@ -102,8 +103,27 @@ function interrogateV1(i: TemplateInput): Plan {
   return { ...base, goal: i.goal, done: "Every finding is confirmed, unconfirmed or dismissed by a rerun. Fixes need a new task.", maxActive: Math.min(8, hyps.length), template: "interrogate@v1", roles, nodes };
 }
 
-export const TEMPLATES: Record<string, (i: TemplateInput) => Plan> = { "arena@v1": arenaV1, "interrogate@v1": interrogateV1 };
-export const LATEST = { arena: "arena@v1", interrogate: "interrogate@v1" } as const;
+/** The script an adapter runs to push, open a PR, merge and report. Gate auto-delete on this, not the template name. */
+export const SHIP_SCRIPT = "open-pr";
+
+/** Append a ship adapter to any plan. The adapter runs `open-pr` after `acceptId` finishes. */
+export function withShip(plan: Plan, acceptId: string, base = "main"): Plan {
+  const ship: PlanNode = { id: "ship", kind: "adapter", adapter: { script: SHIP_SCRIPT, args: [acceptId, base] } satisfies Omit<ScriptRef, "sha256">, task: "Push, open PR, merge when CI is green", needs: [acceptId], required: true };
+  return { ...plan, nodes: [...plan.nodes, ship] };
+}
+
+/** Ship v1: one acceptance seat, then push → PR → CI → merge. No human gate on merge (D1 override). */
+function shipV1(i: TemplateInput): Plan {
+  const accept = i.seats?.[0] ?? seatProfile(i, "verifier", ISO);
+  const nodes: PlanNode[] = [
+    { id: "accept", kind: "seat", profile: accept, task: i.goal, required: true, needs: [] },
+  ];
+  const plan: Plan = { ...base, goal: i.goal, done: "The PR is merged and seat branches are deleted. Pull main in the plugin checkout, then reload.", maxActive: 1, template: "ship@v1", nodes };
+  return withShip(plan, "accept");
+}
+
+export const TEMPLATES: Record<string, (i: TemplateInput) => Plan> = { "arena@v1": arenaV1, "interrogate@v1": interrogateV1, "ship@v1": shipV1 };
+export const LATEST = { arena: "arena@v1", interrogate: "interrogate@v1", ship: "ship@v1" } as const;
 
 // ---------- reading a plan or flow ----------
 const latestProfile = (profiles: Profile[], id?: string) => profiles.filter((p) => p.id === id).sort((a, b) => b.v - a.v)[0];

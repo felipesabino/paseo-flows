@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FlowsRuntime } from "./runtime";
 
 /** A fake SDK: one active turn per agent and a timeline whose last assistant message is `text`. */
+const sent: { id: string; text: string }[] = [];
 function fakePaseo(turn: { id: string | null }, text: Record<string, string> = {}) {
   return {
     agents: {
       ref: (id: string) => ({
+        send: async (t: string) => { sent.push({ id, text: t }); },
         refresh: async () => ({ agent: { activeTurn: turn.id ? { turnId: turn.id } : null, lastUsage: null } }),
         timeline: { refetch: async () => ({ entries: [{ item: { type: "user_message" } }, { item: { type: "assistant_message", text: text[id] ?? "No block." } }] }) },
       }),
@@ -88,5 +90,41 @@ describe("flow_report tool", () => {
     expect((await rt!.recordToolReport(paseo, { id: "stranger", metadata: {} }, done("x"))).isError).toBe(true);
     turn.id = null;
     expect((await rt!.recordToolReport(paseo, seat("B1"), done("x"))).text).toMatch(/flow-report block/);
+  });
+});
+
+describe("flow-continue from the origin chat", () => {
+  const block = (v: unknown) => "Sure.\n```flow-continue\n" + JSON.stringify(v) + "\n```";
+  it("a fork, an added seat and a follow-up land in the flow; a replayed turn applies nothing twice", async () => {
+    const text: Record<string, string> = {};
+    const { paseo, f, seat, flowId } = await running({ id: "t1" }, text);
+    await rt!.recordToolReport(paseo, seat("B1"), done("B1 done."));
+    await rt!.onTurn(paseo, seat("B1"), "t1", { kind: "completed" });
+    text.origin = block({ flowId, steps: [
+      { type: "fork", node: { id: "B1b", kind: "seat", task: "Narrower cards", forkOf: "B1" } },
+      { type: "add", node: { id: "V2", kind: "seat", task: "Check B1b", needs: ["B1b"], profile: f().nodes.B1.spec.profile } },
+      { type: "followup", node: "B1", text: "Also check dark mode." },
+    ] });
+    const planRev = f().planRev;
+    await rt!.onTurn(paseo, { id: "origin" }, "o1", { kind: "completed" });
+    await rt!.onTurn(paseo, { id: "origin" }, "o1", { kind: "completed" }); // the hook fired twice
+    expect(f().planRev).toBe(planRev + 2);
+    expect(f().nodes.B1b.spec).toMatchObject({ forkOf: "B1", profile: f().nodes.B1.spec.profile });
+    expect(f().nodes.V2.spec.needs).toEqual(["B1b"]);
+    expect(f().nodes.B1.status).not.toBe("done"); // the follow-up reopened it
+    expect(sent.filter((m) => m.id === "origin")).toHaveLength(0);
+  });
+
+  it("a refused step is sent back to the origin; a chat without a flow is never read", async () => {
+    const text: Record<string, string> = {};
+    const { paseo, flowId } = await running({ id: "t1" }, text);
+    text.origin = block({ flowId, steps: [{ type: "followup", node: "NOPE", text: "x" }] });
+    await rt!.onTurn(paseo, { id: "origin" }, "o2", { kind: "completed" });
+    expect(sent.at(-1)).toMatchObject({ id: "origin" });
+    expect(sent.at(-1)!.text).toMatch(/Step 1 \(followup\): Unknown step NOPE/);
+    const before = sent.length;
+    text.other = block({ flowId, steps: [{ type: "followup", node: "B1", text: "x" }] });
+    await rt!.onTurn(paseo, { id: "other" }, "o3", { kind: "completed" });
+    expect(sent.length).toBe(before);
   });
 });

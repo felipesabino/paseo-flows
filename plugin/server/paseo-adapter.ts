@@ -10,6 +10,7 @@ import { runScript } from "./scripts";
 import { blindDiffSection } from "./blind-diff";
 import { branchFor, hideModel } from "../shared/templates";
 import { deleteSeatBranches } from "./seat-branches";
+import { keepPictures } from "./pictures";
 import { preapprovedFor, seatMode } from "../shared/modes";
 
 /** A stable UUID per operation, so a send can be found in the timeline after a lost receipt. */
@@ -28,7 +29,8 @@ type Origin = { workspaceId: string; agentId: string; cwd?: string };
 export const COPY_RULES = "Your working directory is your own git worktree on its own branch. Work and run commands only there; never write the origin checkout or another worktree. Commit your changes on this branch before you report, and name the commit in your summary. Add no Co-Authored-By or other trailer naming a tool or model to your commits.";
 
 export class PaseoAdapter implements Adapter {
-  constructor(private paseo: PaseoApi, private origin: (flowId: string) => Origin | undefined) {}
+  /** `media`: where delivered pictures are kept (pictures.ts); none in tests that do not deliver pictures. */
+  constructor(private paseo: PaseoApi, private origin: (flowId: string) => Origin | undefined, private media?: string) {}
 
   async launch(cmd: Extract<Command, { kind: "launch" }>) {
     const o = this.origin(cmd.flowId);
@@ -113,7 +115,8 @@ export class PaseoAdapter implements Adapter {
   }
 
   async deliver(cmd: Extract<Command, { kind: "deliver" }>) {
-    await this.post(cmd.agentId, cmd.text, cmd.opKey);
+    const text = this.media ? await keepPictures(cmd.text, cmd.flowId, this.media, this.origin(cmd.flowId)?.cwd) : cmd.text;
+    await this.post(cmd.agentId, text, cmd.opKey);
     return { receipt: messageIdFor(cmd.opKey) };
   }
 

@@ -6,6 +6,7 @@ import { gateOptions } from "./gates";
 import { blinded, hideModel, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf } from "../../shared/templates";
 import { dueChecks, startWait } from "./waits";
 import { refreshGates, releaseHold } from "./stops";
+import { readyToMerge, seatBranch } from "../../shared/delivery";
 
 export function needsMet(f: Flow, n: Node): "met" | "blocked" | "dead" {
   let met = true;
@@ -40,14 +41,16 @@ export function schedule(f: Flow, now: number, out: Command[]) {
   if (f.state === "running") dispatch(f, out);
   dueChecks(f, now, out); // a new wait is checked at once, not at the next tick
   refreshGates(f);
-  if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) { f.state = "done"; cleanup(f, out); }
+  if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) { f.state = "done"; if (!readyToMerge(f)) cleanup(f, out); }
 }
 
-/** When a flow ends, archive its seat copies (committed work stays on their branches). A done flow with a failed step keeps
- *  them for inspection. The key counts attempts, so a flow reopened by a follow-up or fork gets a new cleanup when it ends. */
-export function cleanup(f: Flow, out: Command[]) {
-  const copies = Object.values(f.attempts).some((a) => a.via === "launch" && ISOLATED_ACCESS.includes(f.profiles[a.profile]?.access ?? ""));
-  if (!copies || (f.state === "done" && Object.values(f.nodes).some((n) => n.status === "failed"))) return;
+/** Archive the seat copies once the flow's output is delivered, or on cancel (committed work stays on their branches). Until
+ *  then a follow-up or fork reaches a live copy. A done flow with a failed step keeps them for inspection, unless `force`
+ *  (branch deletion). The key counts attempts, so a flow reopened by a follow-up or fork gets a new cleanup when it ends. */
+export function cleanup(f: Flow, out: Command[], force = false) {
+  const launched = Object.values(f.attempts).filter((a) => a.via === "launch" && ISOLATED_ACCESS.includes(f.profiles[a.profile]?.access ?? ""));
+  if (!launched.length || (!force && f.state === "done" && Object.values(f.nodes).some((n) => n.status === "failed"))) return;
+  f.archived = [...new Set([...(f.archived ?? []), ...launched.map((a) => a.id)])];
   out.push({ kind: "cleanup", opKey: `${f.id}:cleanup:${Object.keys(f.attempts).length}`, flowId: f.id });
 }
 
@@ -75,8 +78,12 @@ export function dispatch(f: Flow, out: Command[]) {
     f.budget.launchesUsed += 1;
     setStatus(n, "launching");
     // An isolated seat runs in its own copy; the adapter must create it or refuse the launch.
+    // The copy starts from the picked candidate, else the step it forks, else the one isolated step it needs.
+    const copyOf = (id: string) => f.nodes[id].attempts.filter((x) => f.attempts[x].via === "launch" && ISOLATED_ACCESS.includes(f.profiles[f.attempts[x].profile]?.access ?? "")).at(-1);
     const picked = n.spec.needs.map((d) => f.nodes[d].selected).find(Boolean);
-    const from = picked && f.nodes[picked].attempts.filter((x) => f.attempts[x].via === "launch").at(-1);
+    const isoNeeds = n.spec.needs.filter((d) => f.nodes[d].status === "done" && !blinded(f, d) && copyOf(d)); // a blind candidate never seeds a copy
+    const base = picked ?? n.spec.forkOf ?? (isoNeeds.length === 1 ? isoNeeds[0] : undefined);
+    const from = base && copyOf(base);
     const isolation = ISOLATED_ACCESS.includes(profile.access) ? { isolation: { access: profile.access, key: `${f.id}/${a.id}`, ...(from ? { from: `${f.id}/${from}` } : {}) } } : {};
     // A seat judging blind candidates gets their diffs from Flows, never their commits (issue 30).
     const blindDiffs = n.spec.needs.filter((d) => blinded(f, d) && f.nodes[d].artifact).flatMap((d) => {
@@ -118,8 +125,15 @@ export function briefFor(f: Flow, id: string) {
   const from = [...n.spec.needs, ...(n.spec.forkOf ? [n.spec.forkOf] : [])];
   const role = roleOf(f.plan, n.spec);
   if (role) return roleBrief(f, id, role, from);
-  const inputs = from.map((d) => f.nodes[d].artifact).filter(Boolean).map((a) => `${a!.uri}@${a!.rev} (${a!.digest})`);
-  return [`Goal: ${f.plan.goal}`, ...doneLines(f, n.spec), inputs.length ? `Inputs: ${inputs.join(", ")}` : "", instructionLine(f, n), "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
+  // A seat cannot read flows:// URIs: give it each input's summary, findings and branch, so a checker sees the evidence.
+  const inputs = from.map((d) => f.nodes[d]).filter((x) => x.artifact).flatMap((x) => {
+    const branch = seatBranch(f, x.spec.id);
+    return [
+      `${x.spec.id} r${x.artifact!.rev}${branch ? ` (branch ${branch})` : ""}${x.summary ? `: ${x.summary}` : ""}`,
+      ...(x.findings ?? []).map((g) => `- ${g.id}: ${g.claim}${g.sources.length ? ` Sources: ${g.sources.join(", ")}.` : ""}${g.limits ? ` Limits: ${g.limits}` : ""}`),
+    ];
+  });
+  return [`Goal: ${f.plan.goal}`, ...doneLines(f, n.spec), inputs.length ? `Inputs:\n${inputs.join("\n")}` : "", instructionLine(f, n), "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
 }
 
 /**

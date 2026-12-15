@@ -51,7 +51,8 @@ There are no plugin settings in `~/.paseo`. Flows stores no provider secret.
 | `~/.paseo-flows/dry-run` | Dry-run marker |
 | `~/.paseo-flows-probe/` | Probe results from step 1 (agent replies, provider lists). Delete it when not needed. |
 | Origin repo, branches `flows/<flow-id>/<step>-<n>` | Commits of isolated seats. Kept after a flow ends; **Delete seat branches** removes them. |
-| Paseo workspaces titled `<step>#<n> · copy` | Seat worktrees. Archived when the flow ends (not when a step failed). |
+| Paseo workspaces titled `<step>#<n> · copy` | Seat worktrees. Archived once all of the flow's output is merged, on cancel, or before **Delete seat branches**. A done flow with a failed step keeps them. |
+| `~/.paseo-flows/media/<flow-id>/` | Screenshots a merge delivered, copied from the seat branches so they outlive the seat worktrees. |
 
 Flow state is not stored; the plugin replays the event log at every start.
 

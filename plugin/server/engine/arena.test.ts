@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Command, Finding, Plan } from "../../shared/domain";
 import { PlanSchema } from "../../shared/domain";
-import { admitPlan, blinded, hostCaps, MANAGED_LAUNCHES, TEMPLATES } from "../../shared/templates";
+import { admitPlan, blinded, branchFor, hostCaps, MANAGED_LAUNCHES, TEMPLATES } from "../../shared/templates";
 import type { EngineEvent } from "../../shared/domain";
 import { created, ORIGIN, PROFILES } from "./fixtures";
 import { start, world } from "./world";
@@ -270,16 +270,49 @@ describe("per-seat worktrees: base and cleanup", () => {
     expect(launchOf(w, "A").isolation!.from).toBeUndefined();
   });
 
-  it("a flow that ends done archives its seat copies once", async () => {
+  it("a done flow keeps its seat copies until its output is delivered, then archives them once", async () => {
     const w = await verified();
-    expect(cleanups(w)).toHaveLength(0);
     report(w, "verify");
     await w.runner.drain();
     expect(w.flow().state).toBe("done");
+    expect(cleanups(w)).toHaveLength(0); // feedback after the join still reaches live copies
+    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: {} });
+    w.ev({ type: "merge.confirmed", key: "mc", mergeId: "m1" });
+    await w.runner.drain();
     expect(cleanups(w)).toHaveLength(1);
     expect(w.remote.cleanups).toEqual(["f1"]);
-    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: {} }); // later events emit no second cleanup
-    expect(cleanups(w)).toHaveLength(1);
+    expect(w.ev({ type: "node.followup", key: "fu", nodeId: "verify", text: "Check again" }).rejected).toMatch(/archived.*Fork it/);
+  });
+
+  it("a fork starts from the forked step's copy; an added seat from the one isolated step it needs", async () => {
+    const w = await verified();
+    report(w, "verify");
+    await w.runner.drain();
+    expect(w.ev({ type: "node.forked", key: "fk", node: { id: "B2", kind: "seat", task: "Wider cards", forkOf: "B", profile: launchOf(w, "B").profile.id } }).rejected).toBeUndefined();
+    await w.runner.drain();
+    expect(w.flow().state).toBe("running");
+    expect(launchOf(w, "B2").isolation!.from).toBe(launchOf(w, "B").isolation!.key);
+    report(w, "B2");
+    await w.runner.drain();
+    expect(w.ev({ type: "node.added", key: "ad", node: { id: "V2", kind: "seat", task: "Verify B2", needs: ["B2"], profile: launchOf(w, "verify").profile.id } }).rejected).toBeUndefined();
+    await w.runner.drain();
+    expect(launchOf(w, "V2").isolation!.from).toBe(launchOf(w, "B2").isolation!.key);
+    expect(w.ev({ type: "node.added", key: "ad2", node: { id: "G", kind: "gate", task: "x" } }).rejected).toMatch(/Only a seat/);
+  });
+
+  it("the delivery links a seat's screenshot on its branch; a later seat's brief carries the summary, findings and branch", async () => {
+    const w = await verified();
+    report(w, "verify", [{ id: "F-V-1", claim: "The graph renders.", sources: ["shots/graph.png", "/abs/wide.png", "plugin/graph.tsx"] }], "Checked B.");
+    await w.runner.drain();
+    w.ev({ type: "merge.previewed", key: "mp", mergeId: "m1", decisions: { "F-V-1": "accept" } });
+    w.ev({ type: "merge.confirmed", key: "mc", mergeId: "m1" });
+    const cmd = w.store.outbox("pending", "done", "dispatching").find((r) => r.cmd.kind === "deliver")!.cmd;
+    const text = cmd.kind === "deliver" ? cmd.text : "";
+    const branch = branchFor(launchOf(w, "verify").isolation!.key);
+    expect(text).toContain(`![F-V-1](${branch}:shots/graph.png)`);
+    expect(text).toContain("![F-V-1](file:///abs/wide.png)");
+    expect(text).not.toContain("plugin/graph.tsx"); // file sources stay in the Flows screen
+    expect(launchOf(w, "verify").brief).toContain("B r1");
   });
 
   it("a cancelled flow archives its seat copies; a failed one keeps them for inspection", async () => {

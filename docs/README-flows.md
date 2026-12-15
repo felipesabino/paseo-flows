@@ -58,7 +58,9 @@ Flow state is not stored; the plugin replays the event log at every start.
 ## Permissions model
 
 - **Trusted plugin.** Paseo plugins run unsandboxed in the daemon, with the operator's account. Flows uses only the Paseo SDK, `git` and committed scripts.
-- **Seats ask; you decide.** Flows pre-approves only its own `flow_report` tool. Every other tool permission shows in the Flows Inbox and the inspector with Allow and Deny, and also in Paseo's native approval surface. Whichever answers first wins; the other closes.
+- **Seat mode follows your chat, capped at moderate.** At launch, Flows reads the origin chat's mode and starts each seat in the matching mode of its own provider (table in `plugin/shared/modes.ts`). A dangerous origin mode (Claude Bypass permissions, Codex Full access) is capped: Claude seats get Auto mode and Codex seats get Auto-review. Codex has no planning mode, so a Claude Plan origin gives Codex seats Default Permissions. If Flows cannot read the origin mode, or the mode is not in the table, the seat starts in its provider's default. The plan preview shows each seat's mode, and the inspector shows the mode an attempt got.
+- **Pre-approved tools.** Every seat runs its own `flow_report` tool without asking. Seats whose profile access is `webAndOwnReports` (buyer, analyst) also run `WebSearch` and `WebFetch` without asking.
+- **Seats ask; you decide.** Every other tool permission shows in the Flows Inbox and the inspector with Allow and Deny, and also in Paseo's native approval surface. Whichever answers first wins; the other closes.
 - **Blind candidates.** Until the pick, an Arena candidate shows no profile, provider or model. Permission cards show a neutral label (Shell command, File write) and the command or path only.
 - **Isolation.** Builder, challenger and verifier seats run in their own git worktree. Live, Flows refuses them unless the origin is a git checkout.
 - **Limits.** A plan cannot raise the operator's launch cap (12). A worker cannot launch managed seats.

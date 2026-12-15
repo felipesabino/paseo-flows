@@ -65,7 +65,7 @@ export function Inspector({ f, id, navigation, onGoInbox }: { f: Flow; id: strin
       {seat ? (
         <Section title={`Attempts (${attempts.length})`}>
           {attempts.length ? attempts.map((a) => (
-            <T key={a.id} size="sm">{`#${a.n} via ${a.via} · ${blind ? "profile hidden" : a.profile} · agent ${a.agentId ?? "not started"} · ${a.result ? `${a.result.kind}${a.result.detail ? `: ${a.result.detail}` : ""}` : "no result yet"}${a.text ? ` · sent "${a.text}"` : ""}${a.usage ? ` · ${usageShort(a.usage)} tokens` : ""}${a.reportVia ? ` · reported via ${a.reportVia === "tool" ? "flow_report tool" : "flow-report block"}` : ""}`}</T>
+            <T key={a.id} size="sm">{`#${a.n} via ${a.via} · ${blind ? "profile hidden" : a.profile} · agent ${a.agentId ?? "not started"} · ${a.result ? `${a.result.kind}${a.result.detail ? `: ${a.result.detail}` : ""}` : "no result yet"}${a.text ? ` · sent "${a.text}"` : ""}${a.usage ? ` · ${usageShort(a.usage)} tokens` : ""}${a.reportVia ? ` · reported via ${a.reportVia === "tool" ? "flow_report tool" : "flow-report block"}` : ""}${a.mode && !blind ? ` · permissions ${a.mode}` : ""}`}</T>
           )) : <T size="sm" muted>Not launched yet.</T>}
           {closedPerms.map((a) => <T key={a.id} size="sm" muted>{`${a.question.replace("Waiting for permission: ", "Permission ")} · ${a.resolution ?? a.status}`}</T>)}
         </Section>

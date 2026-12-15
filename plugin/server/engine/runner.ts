@@ -9,7 +9,7 @@ export type Inspection = { found: true; agentId?: string; receipt?: string } | {
 
 /** Only operations proven in step 1. Implementations must pass `opKey` as the remote idempotency key. */
 export interface Adapter {
-  launch(cmd: Extract<Command, { kind: "launch" }>): Promise<{ agentId: string }>;
+  launch(cmd: Extract<Command, { kind: "launch" }>): Promise<{ agentId: string; mode?: string }>;
   send(cmd: Extract<Command, { kind: "send" }>): Promise<void>;
   check(cmd: Extract<Command, { kind: "check" }>): Promise<CheckResult>;
   deliver(cmd: Extract<Command, { kind: "deliver" }>): Promise<{ receipt: string }>;
@@ -86,7 +86,7 @@ export class Runner {
 
   private async execute(cmd: Command) {
     try {
-      if (cmd.kind === "launch") this.result(cmd, { type: "attempt.launched", attemptId: cmd.attemptId, agentId: (await this.adapter.launch(cmd)).agentId });
+      if (cmd.kind === "launch") this.result(cmd, { type: "attempt.launched", attemptId: cmd.attemptId, ...(await this.adapter.launch(cmd)) });
       else if (cmd.kind === "send") { await this.adapter.send(cmd); this.store.mark(cmd.opKey, "done"); }
       else if (cmd.kind === "check") this.result(cmd, { type: "wait.checked", waitId: cmd.waitId, ...(await this.adapter.check(cmd)) });
       else if (cmd.kind === "deliver") this.result(cmd, { type: "merge.receipt", opKey: cmd.opKey, receipt: (await this.adapter.deliver(cmd)).receipt });

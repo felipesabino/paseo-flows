@@ -181,7 +181,7 @@ function FlowView({ f, node, setNode, navigation, onGoInbox, mergeId, setMergeId
       {f.plan.template?.startsWith("arena@") ? <ArenaPanel f={f} onGoInbox={onGoInbox} /> : f.plan.template?.startsWith("interrogate@") ? <InterrogatePanel f={f} /> : null}
       {/* Stack below 760 px too: beside the 400 px Inspector the graph column would shrink to nothing. */}
       <View onLayout={(e) => setPaneW(e.nativeEvent.layout.width)} style={{ flexDirection: stacked ? "column" : "row", gap: 12, alignItems: "flex-start" }}>
-        <View style={{ flex: stacked ? undefined : 1, minWidth: 0, width: stacked ? "100%" : undefined, minHeight: list ? undefined : 360 }}>
+        <View style={{ flex: stacked ? undefined : 1, minWidth: 0, width: stacked ? "100%" : undefined, minHeight: list || stacked ? undefined : 360 }}>
           {list ? <StepList f={f} selected={node} onSelect={select} needsOnly={needsOnly} /> : <FlowGraph f={f} selected={node} onSelect={select} needsOnly={needsOnly} />}
         </View>
         <View style={{ width: stacked ? "100%" : 400, gap: 12 }} accessibilityLabel={showMerge ? "Merge preview" : "Inspector"}>{panel}</View>

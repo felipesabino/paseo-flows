@@ -1,8 +1,8 @@
 # Flow end-to-end gaps: verdict
 
-Date: 2026-12-15. Branch: `flows/flow-new-model`. Merges A1, A2, A3.
+Date: 2026-12-15. Branch: `flows/flow-6a329eaf/C1-1`. Merges A1, A2, A3.
 
-Source reports (all already on this branch):
+Source reports (all on this branch, copied from `flows/flow-new-model` at 952da48):
 
 | Id | File | Commit | Role |
 |---|---|---|---|
@@ -221,7 +221,7 @@ Each correction was checked against the code or the git commit.
 
 - Root causes for P-RESUME and P-STALL are not traced (§4). P-STALL is not reproducible in the current engine, and its origin-side hold text is not in this repo.
 - P-MANUAL-GUIDANCE post-flow status is open. A1's full timeline must show its completion point; until then it is excluded (§3).
-- This C1 branch (`flows/flow-6a329eaf/C1-1`) does not contain A1, A2 or A3 files. The citations to them resolve on `flows/flow-new-model` (952da48). The engine line checks in the Challenge used `952da48`.
+- The source reports A1, A2 and A3 are on this branch (`flows/flow-6a329eaf/C1-1`), copied from `flows/flow-new-model` at 952da48. The engine line checks in the Challenge used `952da48`.
 - The origin chat's instructions may live outside `plugin/`. This check covered `plugin/shared`, `plugin/server` and `plugin/client` only.
 - P-DEPLOY and P-CLEANUP counts come from A1's transcripts only. No code path was run.
 - Effort estimates are judgement, not measured.
@@ -235,7 +235,28 @@ The challenger review is the section "Challenge (C1)" below.
 
 ## Acceptance
 
-_Pending. An acceptance seat confirms every item above._
+Self-check by the step agent against the plan's done items. An independent acceptance seat still needs to confirm this table.
+
+| Done item | Status | Evidence |
+|---|---|---|
+| Session catalog (8 origins, sessions and transcripts) | **Complete** | `docs/research/flow-post-run-work.md:9-27` (Sessions Analysed table, 8 rows, flow-99ce328e excluded) |
+| Spec-vs-engine classification with file:line | **Complete** | `docs/research/flow-spec-vs-engine.md:57-80` (capability table C1–C18). 15 engine refs spot-checked at 952da48 in this step, all resolve. |
+| Prior-art map (pstack and Playbooks) | **Complete** | `docs/research/flow-prior-art.md:40-96` (gap-by-feature table). Overrides in §6 of this file. |
+| Ranked proposal with effort estimates | **Complete** | §7 of this file (5 ranked changes, hours per change). Estimates are judgement (§10). |
+| Challenge results | **Complete** | §"Challenge (C1)" of this file, with resolution note above. |
+
+**Verdict (3 lines):**
+1. Most post-flow work is a missing final step or a missing check. Engine bugs cause little of it.
+2. Final counts: 20 instances, 11 patterns, 7 origins. 13 are improvements, 5 are spec gaps, 1 is an implementation gap (untraced), 1 is not reproducible.
+3. Build first: a PR and merge node (change 1, 7 h) and a done-check field (change 2, 9 h). Trace resume before any fix.
+
+**Open decisions (recommendation for each; accept all with "all recs"):**
+- D1: Open the PR behind an approve gate. Rec: gate, then push.
+- D2: Rework is a button after a verifier's negative finding or a gate REJECT, capped at 2 rounds. Rec: button, not automatic.
+- D3: Add an optional structured `check` field and keep the text. Rec: add field, do not lint text.
+- D4: Branch cleanup inside the PR adapter; reload stays manual. Rec: as stated.
+- D5: Trace resume before fixing. Rec: trace first (3 h).
+- D6: Validation as a gate with task text, not a new node kind. Rec: gate.
 
 ## Challenge (C1)
 
@@ -250,6 +271,8 @@ Challenge run on the C1 branch against Paseo origin activity transcripts and the
 | c5cdcf11 / flows-live-scratch: wrong-plan update was post-flow work; count is 1 post-flow instance | **Refuted** | `mcp__paseo__get_agent_activity(c5cdcf11)` has 10 entries: the origin proposed a plan but did not start it, then received “Flow update · plan r2” for work it had no record of. There is no completion report preceding the update. The delivery-confusion event happened, but it is pre-flow/plan-proposal confusion, not post-flow work. Remove this one from the post-flow denominator and from implementation-gap post-flow counts. |
 
 **Corrected totals:** 21 post-flow instances across 12 patterns and 7 origins: 13 improvements, 6 spec gaps, 1 implementation gap and 1 not reproducible in the current engine. Remove P-DELIVERY-CONFUSION (1) from the post-flow pattern table and classification totals; retain it as an out-of-scope pre-start routing incident in this Challenge. P-RESUME remains the sole counted implementation-gap instance. These are counts of origin-level patterns, not individual messages or actions.
+
+**Resolution (C1 totals):** the final totals are **20 instances, 11 patterns, 7 origins**: 13 improvements, 5 spec gaps, 1 implementation gap and 1 not reproducible in the current engine. The 21 and 12 above are superseded. The one-instance removal is P-DELIVERY-CONFUSION. The further P-MANUAL-GUIDANCE exclusion is open (§10). See §1 and §3.
 
 ### Engine citation spot-check
 

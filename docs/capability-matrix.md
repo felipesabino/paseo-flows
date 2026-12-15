@@ -79,7 +79,7 @@ Evidence keys: **B** = [step4-results.json](../prototypes/screenshots/step4-resu
 |---|---|---|
 | Automated tests | Simulated | `cd plugin && npx vitest run`: 188 of 188 |
 | Browser checks, real web client | Simulated | B 24/24, C 9/9, AR 11/11, RC 8/8 |
-| Native desktop walkthrough | Not run | [native-walkthrough.md](native-walkthrough.md) (Felipe, about 10 min) |
+| Native desktop walkthrough | Simulated (dry run), passed 22 of 22 | [native-walkthrough.md](native-walkthrough.md), run by Felipe in the desktop app on 2026-12-15 |
 | Upgrade and restore of a DB copy | Simulated on real copies | [upgrade.test.ts](../plugin/server/upgrade.test.ts); review log 2026-12-15 "4a" in [progress.md](progress.md) |
 | Graceful unload, owned timers and processes | Simulated | [lifecycle.test.ts](../plugin/server/lifecycle.test.ts); plugin reload |
 | Log redaction | Simulated | [log.test.ts](../plugin/server/log.test.ts) |

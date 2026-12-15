@@ -53,15 +53,17 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       cleanup(f, out);
       break;
 
-    case "node.forked": {
-      // A fork is a new node in a new plan revision. Its fork edge is history; it never orders execution.
+    case "node.forked":
+    case "node.added": {
+      // A fork or an added seat is a new node in a new plan revision. A fork edge is history; it never orders execution.
       const parsed = PlanNodeSchema.safeParse(ev.node);
-      if (!parsed.success) return reject(`Invalid fork: ${parsed.error.issues[0]?.message}`);
+      if (!parsed.success) return reject(`Invalid ${ev.type === "node.forked" ? "fork" : "step"}: ${parsed.error.issues[0]?.message}`);
       const spec = parsed.data;
-      if (!spec.forkOf) return reject("A fork must name the step it comes from.");
-      if (blinded(f, spec.forkOf)) return reject(`${spec.forkOf} is a candidate: no fork before the selection.`);
-      // A script step is checked and pinned only at launch; a fork must not add an unpinned one.
-      if (spec.kind !== "seat") return reject("Only a seat can be forked.");
+      if (ev.type === "node.forked" && !spec.forkOf) return reject("A fork must name the step it comes from.");
+      if (spec.forkOf && blinded(f, spec.forkOf)) return reject(`${spec.forkOf} is a candidate: no fork before the selection.`);
+      if (f.state === "cancelled") return reject("The flow is cancelled.");
+      // A script step is checked and pinned only at launch; a new node must not add an unpinned one.
+      if (spec.kind !== "seat") return reject("Only a seat can be forked or added.");
       const plan = { ...f.plan, nodes: [...f.plan.nodes, spec] };
       const check = checkPlan(plan, Object.values(f.profiles));
       if (!check.ok) return reject(check.errors.join(" "));
@@ -206,6 +208,8 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       const n = f.nodes[ev.nodeId];
       if (!n) return reject(`Unknown step ${ev.nodeId}.`);
       if (!lastAgent(f, n)) return reject(`Step ${ev.nodeId} has no session to follow up.`);
+      const copy = n.attempts.filter((x) => f.attempts[x].via === "launch").at(-1);
+      if (copy && f.archived?.includes(copy)) return reject(`The copy of ${ev.nodeId} was archived after the merge. Fork it instead: the fork starts from its branch.`);
       if (blinded(f, ev.nodeId)) return reject(`${ev.nodeId} is a candidate: no follow-up before the selection.`);
       if (holdsSlot(f, n) || n.status === "unknown") return reject(`Step ${ev.nodeId} is ${n.status}. Send the follow-up after this turn.`);
       n.pendingSend = { text: ev.text, opKey: `${f.id}:${ev.key}:followup` };
@@ -292,6 +296,7 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       if (f.branches?.status === "deleting") break;
       const n = (f.branches?.n ?? 0) + 1;
       f.branches = { status: "deleting", list, n, opKey: `${f.id}:delete-branches:${n}` };
+      cleanup(f, out, true); // a checked-out copy blocks its branch deletion; the outbox runs in order
       out.push({ kind: "delete_branches", opKey: f.branches.opKey, flowId: f.id, branches: list });
       break;
     }
@@ -304,6 +309,7 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       const m = Object.values(f.merges).find((x) => x.opKey === ev.opKey);
       if (!m) return reject(`No merge for operation ${ev.opKey}.`);
       if (m.status !== "delivered") delivered(f, m.id, ev.receipt);
+      if (f.state === "done" && !Object.keys(mergeBasis(f)).length) cleanup(f, out); // all output delivered: archive the copies now
       break;
     }
   }

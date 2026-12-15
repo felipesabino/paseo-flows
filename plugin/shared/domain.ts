@@ -275,6 +275,8 @@ export type Flow = {
   profiles: Record<string, Profile>; // pinned "id@v" -> profile
   usage: Usage;
   /** "Delete seat branches" on a finished flow (issue 31): the exact branches confirmed, and how the last request ended. */
+  /** Launch attempts whose seat copies were archived (after the merge, a cancel or a branch deletion): no follow-up reaches them. */
+  archived?: string[];
   branches?: { status: "deleting" | "deleted" | "refused"; list: string[]; n: number; opKey: string; deleted?: string[]; detail?: string };
 };
 
@@ -295,6 +297,8 @@ export type EngineEvent =
   | E<"op.failed", { opKey: string; error: string }>
   | E<"op.reconciled", { opKey: string; happened: boolean; agentId?: string; receipt?: string }>
   | E<"node.forked", { node: z.input<typeof PlanNodeSchema> }>
+  /** A new seat in a new plan revision, after the plan was launched (feedback after the join). */
+  | E<"node.added", { node: z.input<typeof PlanNodeSchema> }>
   | E<"turn.completed", { agentId: string; turnId: string; outcome: "completed" | "failed" | "canceled"; artifact?: Artifact; predicateMet?: boolean; error?: string; findings?: Finding[]; summary?: string; usage?: TurnUsage; via?: "tool" | "block" }>
   | E<"turn.asked", { agentId: string; turnId: string; question: string; options: string[]; multi: boolean; usage?: TurnUsage; via?: "tool" | "block" }>
   | E<"action.answered", { actionId: string; version: number; choice?: string; text: string }>

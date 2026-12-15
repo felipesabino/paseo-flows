@@ -259,8 +259,10 @@ describe("merge", () => {
     w.ev({ type: "merge.confirmed", key: "m1c", mergeId: "m1" });
     const cmd = w.store.outbox("pending").find((r) => r.cmd.kind === "deliver")!.cmd;
     const text = cmd.kind === "deliver" ? cmd.text : "";
-    expect(text).toMatch(/Summary: Two buyers found\./);
-    expect(text).toMatch(/\[F1\] Acme buys data\. Sources: https:\/\/a\.example\. Limits: One source\./);
+    expect(text).toMatch(/\*\*B1 r1\*\* · Two buyers found\./);
+    expect(text).toMatch(/- Acme buys data\. \(https:\/\/a\.example\)/);
+    expect(text).not.toMatch(/One source/); // limits stay in the Flows screen
+    expect(text).toMatch(/```flow-continue\n\{"flowId":"f1"/);
     expect(text).not.toMatch(/Beta buys too/);
     expect(text).toMatch(/Rejected: F2\./);
   });
@@ -416,7 +418,7 @@ describe("advisor review fixes", () => {
     expect(w.flow().planRev).toBe(2);
     expect(w.node("B2a").status).toBe("running");
     const brief = w.store.outbox("done").map((x) => x.cmd).find((c) => c.kind === "launch" && c.attemptId === "B2a#1");
-    expect(brief?.kind === "launch" && brief.brief).toMatch(/report:\/\/B2@1/);
+    expect(brief?.kind === "launch" && brief.brief).toMatch(/^B2 r1/m);
   });
 
   it("a fork that would create a cycle or use an unknown profile is rejected", async () => {

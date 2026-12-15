@@ -1,6 +1,6 @@
 // The worker report contract: a seat calls the flow_report tool; a fenced `flow-report` JSON block is the fallback.
 import { z } from "zod";
-import { FindingSchema, PlanSchema, type Plan, type Profile } from "./domain";
+import { FindingSchema, PlanNodeSchema, PlanSchema, type Plan, type Profile } from "./domain";
 
 export const ReportSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("done"), summary: z.string().min(1).max(2000), findings: z.array(FindingSchema).max(50) }),
@@ -56,9 +56,12 @@ export const planContract = (goal: string, profiles: Pick<Profile, "id" | "role"
   "Split the work into 2-4 independent branches if that helps; otherwise one seat. Do not start the work.",
   "Use only these profiles:",
   ...profiles.map(profileLine),
+  "Aim for finished work, not a first draft: the plan should end with nothing left for this chat to do by hand.",
+  "End the plan with one acceptance seat that needs every other step: lead if listed, else a review profile. Its task: compare the evidence with the plan's done, opening each screenshot from its branch (git show <branch>:<path>), then report what is complete, what is missing, and each open decision with a recommendation.",
+  "A seat that checks one other seat's work starts from that seat's branch. When a step needs a running app, tell it to reuse the method an earlier step reported.",
   "Reply with exactly one fenced block tagged flow-plan that holds JSON, for example:",
   "```flow-plan",
-  '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"...","done":"<how we know this step is finished>"},{"id":"join","kind":"join","task":"All branches report","needs":["B1"]}]}',
+  '{"version":1,"goal":"...","done":"<how we know it is finished>","maxActive":2,"nodes":[{"id":"B1","kind":"seat","profile":"<profile>","task":"...","done":"<how we know this step is finished>"},{"id":"accept","kind":"seat","profile":"lead","task":"Compare the evidence with done; list what is missing and the open decisions","needs":["B1"]}]}',
   "```",
 ].join("\n");
 
@@ -69,4 +72,25 @@ export function parsePlan(text: string | null | undefined): { ok: true; plan: Pl
   try { json = JSON.parse(blocks[blocks.length - 1][1]); } catch { return { ok: false, error: "The flow-plan block is not valid JSON." }; }
   const r = PlanSchema.safeParse(json);
   return r.success ? { ok: true, plan: r.data } : { ok: false, error: `The flow-plan block is invalid: ${r.error.issues[0]?.path.join(".")} ${r.error.issues[0]?.message}` };
+}
+
+/** An origin chat sends feedback back into its flow (shared/delivery.ts continueHint): follow up, fork or add seats. */
+export const ContinueSchema = z.object({
+  flowId: z.string(),
+  steps: z.array(z.discriminatedUnion("type", [
+    z.object({ type: z.literal("followup"), node: z.string(), text: z.string().min(1).max(4000) }),
+    z.object({ type: z.literal("fork"), node: PlanNodeSchema }),
+    z.object({ type: z.literal("add"), node: PlanNodeSchema }),
+  ])).min(1).max(8),
+});
+export type Continue = z.output<typeof ContinueSchema>;
+
+/** The last flow-continue block, or null when the reply has none (most turns of an origin chat). */
+export function parseContinue(text: string | null | undefined): { ok: true; value: Continue } | { ok: false; error: string } | null {
+  const blocks = [...(text ?? "").matchAll(/```flow-continue\s*\n([\s\S]*?)```/g)];
+  if (!blocks.length) return null;
+  let json: unknown;
+  try { json = JSON.parse(blocks[blocks.length - 1][1]); } catch { return { ok: false, error: "The flow-continue block is not valid JSON." }; }
+  const r = ContinueSchema.safeParse(json);
+  return r.success ? { ok: true, value: r.data } : { ok: false, error: `The flow-continue block is invalid: ${r.error.issues[0]?.path.join(".")} ${r.error.issues[0]?.message}` };
 }

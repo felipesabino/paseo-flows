@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { execCommand, type PluginHookEvents } from "@getpaseo/plugin/server";
 import type { EngineEvent, Origin, Plan, Profile, TurnUsage } from "../shared/domain";
 import { isEnabled, openPermissions, SCRIPTS_DIR } from "../shared/domain";
-import { parsePlan, parseReport, planContract, ReportSchema } from "../shared/report";
+import { type Continue, parseContinue, parsePlan, parseReport, planContract, ReportSchema } from "../shared/report";
 import type { CatalogView, Snapshot, UserAction } from "../shared/rpc";
 import { checkDraft, disableRefusal, enableRefusal, type HostCatalog, latestProfiles } from "../shared/profiles";
 import type { Adapter } from "./engine/runner";
@@ -53,7 +53,7 @@ export class FlowsRuntime {
   /** Dry run: while <dir>/dry-run exists, no agent is created or messaged. For UI walkthroughs on fakes. */
   readonly dry: boolean;
 
-  constructor(dir = process.env.PASEO_FLOWS_DIR ?? join(homedir(), ".paseo-flows")) {
+  constructor(private dir = process.env.PASEO_FLOWS_DIR ?? join(homedir(), ".paseo-flows")) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.dry = existsSync(join(dir, "dry-run"));
     this.store = new Store(join(dir, this.dry ? "flows-dry.db" : "flows.db")); // dry flows never mix with live ones
@@ -65,7 +65,7 @@ export class FlowsRuntime {
   attach(paseo: PaseoApi) {
     if (this.paseo || this.stopped) return; // a hook that fires after stop must not start the timer again
     this.paseo = paseo;
-    const adapter: Adapter = this.dry ? this.dryAdapter : new PaseoAdapter(paseo, (id) => this.store.state.flows[id]?.origin);
+    const adapter: Adapter = this.dry ? this.dryAdapter : new PaseoAdapter(paseo, (id) => this.store.state.flows[id]?.origin, join(this.dir, "media"));
     this.runner = new Runner(this.store, adapter, minutes);
     if (this.dry) log.info("dry run: no agent will be created or messaged");
     void this.runner.recover().then(() => { this.changed(); return this.reconcilePermissions(); }, (e) => log.error("recover failed", e));
@@ -222,11 +222,40 @@ export class FlowsRuntime {
     const flowId = agent.metadata?.["flow.id"];
     if (typeof flowId === "string" && turnId) return this.onWorkerTurn(paseo, flowId, agent.id, turnId, outcome);
     const draft = this.store.drafts().find((d) => d.status === "requested" && d.origin.agentId === agent.id);
-    if (!draft || outcome.kind !== "completed") return;
+    if (!draft) return this.onOriginTurn(paseo, agent.id, turnId, outcome);
+    if (outcome.kind !== "completed") return;
     const p = parsePlan(await lastTurnText(paseo, agent.id));
     if (!p.ok) { log.info(`origin ${agent.id} turn ended without a plan: ${p.error}`); return; } // wait for the next turn
     this.store.saveDraft({ ...draft, status: "proposed", plan: p.plan });
     this.changed();
+  }
+
+  /** A turn of a chat that started a flow: a flow-continue block becomes follow-ups, forks or added seats in that flow.
+   *  Only a refusal is sent back, so a good block costs the chat no extra turn. */
+  private async onOriginTurn(paseo: PaseoApi, agentId: string, turnId: string | null, outcome: { kind: string }) {
+    if (outcome.kind !== "completed" || !Object.values(this.store.state.flows).some((f) => f.origin.agentId === agentId)) return;
+    const c = parseContinue(await lastTurnText(paseo, agentId));
+    if (!c) return;
+    const errors = c.ok ? this.applyContinue(agentId, turnId ?? randomUUID(), c.value) : [c.error];
+    if (errors.length) await paseo.agents.ref(agentId).send(`Flows did not apply part of your flow-continue block:\n${errors.map((e) => `- ${e}`).join("\n")}\nFix the block and reply with it again, or tell the user.`, { activeTurnBehavior: "queue" }).catch((e) => log.error("continue refusal not sent", e));
+  }
+
+  /** Each step is its own event, keyed by the turn, so a replayed turn applies nothing twice. Returns the refusals. */
+  applyContinue(agentId: string, turnId: string, c: Continue): string[] {
+    const f = this.store.state.flows[c.flowId];
+    if (!f || f.origin.agentId !== agentId) return [`${c.flowId} is not a flow this chat started.`];
+    // Each new seat is a launch: refuse the block up front, or the flow would stall on "Launch budget used" with no word to the chat.
+    const unlaunched = Object.values(f.nodes).filter((n) => n.spec.kind === "seat" && !n.attempts.length && !["cancelled", "failed", "skipped"].includes(n.status)).length;
+    const want = c.steps.filter((s) => s.type !== "followup").length;
+    if (f.budget.launchesUsed + unlaunched + want > f.budget.launches) return [`The flow has ${f.budget.launches - f.budget.launchesUsed - unlaunched} launches left and the block adds ${want} seats. Use follow-ups, fewer seats, or start a new flow.`];
+    return c.steps.flatMap((s, i) => {
+      const key = `continue:${agentId}:${turnId}:${i}`;
+      // A fork without a profile keeps the profile of the step it forks.
+      const node = s.type === "fork" && !s.node.profile && s.node.forkOf ? { ...s.node, profile: f.nodes[s.node.forkOf]?.spec.profile } : s.type === "followup" ? undefined : s.node;
+      const ev = s.type === "followup" ? { type: "node.followup", key, flowId: f.id, nodeId: s.node, text: s.text } : { type: s.type === "fork" ? "node.forked" : "node.added", key, flowId: f.id, node };
+      const r = this.ingest(ev as Omit<EngineEvent, "at">);
+      return r.rejected ? [`Step ${i + 1} (${s.type}): ${r.rejected}`] : [];
+    });
   }
 
   /** agent.permission.before: a seat's session waits on a tool permission. */

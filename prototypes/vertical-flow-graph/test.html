@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Vertical Flow Graph — HTML UI Tests</title>
+<style>
+  body { margin: 0; padding: 16px; background: #111318; color: #eceef2; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; }
+  .pass { color: #4ade80; }
+  .fail { color: #f87171; }
+  ul { list-style: none; padding: 0; margin: 8px 0 16px; }
+  li { padding: 3px 0; }
+  iframe { width: 1280px; height: 760px; border: 1px solid #363944; border-radius: 8px; background: #16171b; }
+</style>
+</head>
+<body>
+<h2 id="summary">Running prototype UI tests…</h2>
+<ul id="results"></ul>
+<iframe id="frame" src="./index.html"></iframe>
+<script>
+const results = [];
+const list = document.getElementById("results");
+
+function check(name, fn) {
+  try {
+    fn();
+    results.push({ name, status: "passed" });
+    const li = document.createElement("li");
+    li.className = "pass";
+    li.textContent = "PASS: " + name;
+    list.appendChild(li);
+  } catch (e) {
+    results.push({ name, status: "failed", message: String(e && e.message ? e.message : e) });
+    const li = document.createElement("li");
+    li.className = "fail";
+    li.textContent = "FAIL: " + name + " — " + (e && e.message ? e.message : e);
+    list.appendChild(li);
+  }
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg || "assertion failed");
+}
+
+const frame = document.getElementById("frame");
+frame.addEventListener("load", () => {
+  const win = frame.contentWindow;
+  const doc = frame.contentDocument;
+
+  check("1. Top-down rows by dependency depth (S0 < B1=B2=B2a=B3 < J1 < W1)", () => {
+    const m = win.__protoMetrics;
+    assert(m.view === "graph", "expected graph view");
+    assert(m.pos.S0.y < m.pos.B1.y, "S0 should be above B1");
+    assert(m.pos.B1.y === m.pos.B2.y && m.pos.B2.y === m.pos.B2a.y && m.pos.B2.y === m.pos.B3.y, "fan-out + fork should share row y");
+    assert(m.pos.B1.y < m.pos.J1.y && m.pos.J1.y < m.pos.W1.y, "join and wait should descend row by row");
+  });
+
+  check("2. Fork without needs sits right beside source with horizontal dashed history edge", () => {
+    const m = win.__protoMetrics;
+    assert(m.pos.B2a.y === m.pos.B2.y, "B2a same row as B2");
+    assert(m.pos.B2a.x > m.pos.B2.x, "B2a to the right of B2");
+    const forkEdge = m.edges.find((e) => e.from === "B2" && e.to === "B2a");
+    assert(forkEdge && forkEdge.fork === true, "fork edge exists");
+    assert(forkEdge.a.y === forkEdge.b.y, "fork edge is horizontal");
+    const labels = [...doc.querySelectorAll(".history-label")].map((el) => el.textContent);
+    assert(labels.includes("history"), "history label visible");
+  });
+
+  check("3. Each row is horizontally centered and need edges connect bottom-center to top-center", () => {
+    const m = win.__protoMetrics;
+    const centerS0 = m.pos.S0.x + m.nodeW / 2;
+    const centerJ1 = m.pos.J1.x + m.nodeW / 2;
+    const centerW1 = m.pos.W1.x + m.nodeW / 2;
+    assert(Math.abs(centerS0 - m.width / 2) < 1, "S0 centered");
+    assert(Math.abs(centerJ1 - m.width / 2) < 1, "J1 centered");
+    assert(Math.abs(centerW1 - m.width / 2) < 1, "W1 centered");
+    const needEdge = m.edges.find((e) => e.from === "S0" && e.to === "B1");
+    assert(needEdge && !needEdge.fork, "need edge exists");
+    assert(needEdge.a.x === m.pos.S0.x + m.nodeW / 2 && needEdge.a.y === m.pos.S0.y + 60, "starts at parent bottom center");
+    assert(needEdge.b.x === m.pos.B1.x + m.nodeW / 2 && needEdge.b.y === m.pos.B1.y, "ends at child top center");
+  });
+
+  check("4. Right-angle plain-View edges with arrowheads and zero rotated transforms", () => {
+    const segs = [...doc.querySelectorAll(".edge-seg")];
+    assert(segs.length >= 6, "right-angle segments rendered");
+    for (const s of segs) assert(!s.style.transform, "no rotated line transform");
+    assert(doc.querySelectorAll(".arrow-down").length === 7, "7 vertical arrowheads");
+    assert(doc.querySelectorAll(".arrow-right").length === 1, "1 horizontal fork arrowhead");
+  });
+
+  check("5. Graph StepCard is ~60px tall, 3 lines, no usage line, keeps aria-label & selected border", () => {
+    const b1 = doc.querySelector('[data-testid="step-B1"]');
+    const w1 = doc.querySelector('[data-testid="step-W1"]');
+    assert(b1.getBoundingClientRect().height === 60, "card height is 60");
+    assert(!/Usage /.test(b1.textContent), "graph card drops usage line");
+    assert(/exit 75 · next check 16:04/.test(w1.textContent), "wait card shows wait line on line 3");
+    assert(b1.getAttribute("aria-label") === "B1 · Public sector portals, Done", "aria-label preserved");
+    const b2 = doc.querySelector('[data-testid="step-B2"]');
+    assert(b2.classList.contains("selected") && b2.getAttribute("aria-selected") === "true", "selected state preserved");
+  });
+
+  check("6. Panel width clamping (132-240px) and sideways scroll only when wider than panel", () => {
+    win.__protoSetState({ panelOverride: "auto" });
+    const wide = win.__protoMetrics;
+    assert(wide.nodeW >= 132 && wide.nodeW <= 240, "wide nodeW in 132..240: " + wide.nodeW);
+    assert(wide.needsHScroll === false, "wide panel does not scroll horizontally");
+
+    win.__protoSetState({ panelOverride: "360" });
+    const tight = win.__protoMetrics;
+    assert(tight.nodeW === 132, "tight panel clamps nodeW to 132, got " + tight.nodeW);
+    assert(tight.needsHScroll === true, "tight panel enables horizontal scroll when graph > panel");
+    win.__protoSetState({ panelOverride: "auto" });
+  });
+
+  check("7. Needs-you filter dims non-matching cards", () => {
+    win.__protoSetState({ needsOnly: true });
+    assert(doc.querySelector('[data-testid="step-B1"]').classList.contains("dim"), "B1 dimmed");
+    assert(!doc.querySelector('[data-testid="step-B3"]').classList.contains("dim"), "B3 not dimmed");
+    win.__protoSetState({ needsOnly: false });
+  });
+
+  check("8. Compact StepList mode preserves usage line", () => {
+    win.__protoSetState({ view: "list" });
+    const b1 = doc.querySelector('[data-testid="step-B1"]');
+    assert(/Usage 2\.0k in · 300 out tokens/.test(b1.textContent), "StepList keeps usage line");
+    win.__protoSetState({ view: "graph" });
+  });
+
+  const failed = results.filter((r) => r.status === "failed").length;
+  const summary = document.getElementById("summary");
+  summary.textContent = failed === 0 ? `ALL ${results.length} PROTOTYPE UI TESTS PASSED` : `${failed} of ${results.length} FAILED`;
+  summary.className = failed === 0 ? "pass" : "fail";
+  window.__testReport = { passed: results.length - failed, failed, results };
+});
+</script>
+</body>
+</html>

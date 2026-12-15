@@ -21,7 +21,7 @@ import { Store } from "./store";
 import { log } from "./log";
 import { admitPlan, blinded, hostCaps } from "../shared/templates";
 
-/** Default profiles from handoff contract 3. Saving one creates a new version. */
+/** Default profiles from handoff contract 3. Saving one creates a new version. A seed id missing from the store is added at start. */
 const SEED: Omit<Profile, "v">[] = [
   { id: "buyer", name: "Buyer", provider: "codex", role: "research", access: "webAndOwnReports" },
   { id: "analyst", name: "Analyst", provider: "claude", role: "research", access: "webAndOwnReports" },
@@ -29,6 +29,7 @@ const SEED: Omit<Profile, "v">[] = [
   { id: "challenger", name: "Challenger", provider: "codex", role: "review", access: "disposableTestCopy" },
   { id: "verifier", name: "Verifier", provider: "claude", role: "verification", access: "disposableTestCopy" },
   { id: "lead", name: "Lead", provider: "claude", role: "synthesis", access: "reports" },
+  { id: "designer", name: "Designer", provider: "claude", role: "implementation", access: "isolatedWorktree", instructions: "Use for steps that add or change a UI. Before code, write a static HTML prototype of each new or changed screen in prototypes/<feature>/ (inline CSS and JS, no network). Add an HTML UI test file that loads the prototype and checks its key states. Take a PNG snapshot of each state with a headless browser if one is available; else say so. Commit the prototype, the test and the snapshots on your branch. In your report, list each file path and what each snapshot shows." },
 ];
 /** Dry run: the host's providers and models are fixed, so the screens and the walkthroughs are deterministic. */
 const DRY_CATALOG: CatalogView = {
@@ -56,7 +57,8 @@ export class FlowsRuntime {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.dry = existsSync(join(dir, "dry-run"));
     this.store = new Store(join(dir, this.dry ? "flows-dry.db" : "flows.db")); // dry flows never mix with live ones
-    if (!this.store.profiles().length) for (const p of SEED) this.store.saveProfile(p);
+    const known = new Set(this.store.profiles().map((p) => p.id)); // profiles are never deleted, so a missing seed id is new
+    for (const p of SEED) if (!known.has(p.id)) this.store.saveProfile(p);
   }
 
   /** Risk R1: the SDK exists only inside hooks and handlers. The first one to arrive starts the runner. */
@@ -119,7 +121,7 @@ export class FlowsRuntime {
     const cwd = await workspaceDir(this.paseo!, origin.workspaceId, origin.agentId);
     const draft = { id: `draft-${randomUUID().slice(0, 8)}`, origin: { ...origin, ...(cwd ? { cwd } : {}) }, goal, status: "requested" as const, created: minutes() };
     this.store.saveDraft(draft);
-    const profiles = latestProfiles(this.store.profiles()).filter(isEnabled).map((p) => p.id);
+    const profiles = latestProfiles(this.store.profiles()).filter(isEnabled);
     await this.paseo!.agents.ref(origin.agentId).send(planContract(goal, profiles), { activeTurnBehavior: "queue" });
     this.changed();
     return { draftId: draft.id };

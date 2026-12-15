@@ -60,14 +60,47 @@ export type PlanInput = z.input<typeof PlanSchema>;
 export type Plan = z.output<typeof PlanSchema>;
 export type PlanNode = z.output<typeof PlanNodeSchema>;
 
+/** What a seat may touch. Each option's effect is explained on the Profiles screen (`ACCESS_EFFECT`). */
+export const ACCESS = ["reports", "webAndOwnReports", "isolatedWorktree", "disposableTestCopy"] as const;
+export const ACCESS_EFFECT: Record<(typeof ACCESS)[number], string> = {
+  reports: "Reads the origin workspace and sends its report with the flow_report tool. No web access.",
+  webAndOwnReports: "Also allows web search and page fetch, in addition to the report tool.",
+  isolatedWorktree: "Works in its own Git worktree and branch. Never writes the origin checkout. Needs a git checkout.",
+  disposableTestCopy: "Runs in a disposable copy for tests and reruns. Never writes the origin checkout. Needs a git checkout.",
+};
+/** A profile's role label. A label only: the prompt comes from the plan's pinned role (fixed in code). */
+export const PROFILE_ROLES = ["research", "implementation", "review", "verification", "synthesis"] as const;
+export const PROFILE_ROLE_EFFECT: Record<(typeof PROFILE_ROLES)[number], string> = {
+  research: "Label for finding and checking sources.",
+  implementation: "Label for changing code in its own copy.",
+  review: "Label for finding problems in a change.",
+  verification: "Label for rerunning checks in a clean copy.",
+  synthesis: "Label for combining findings into one answer.",
+};
+const PROFILE_ID = /^[a-z][a-z0-9-]{0,30}$/;
+export const PROFILE_NAME_MAX = 60;
+export const PROFILE_INSTRUCTIONS_MAX = 2000;
+
+/**
+ * A profile version. `id` never changes. `name`, `enabled` and `instructions` may be absent in rows and events written
+ * before they existed: absent `name` shows the id, absent `enabled` means enabled. Never test `enabled` for truth.
+ */
 export const ProfileSchema = z.object({
-  id: z.string(),
+  id: z.string().regex(PROFILE_ID, "Use lowercase letters, digits and dashes, starting with a letter."),
   v: z.number().int().min(1),
+  name: z.string().trim().min(1, "Give the profile a name.").max(PROFILE_NAME_MAX, `The name is at most ${PROFILE_NAME_MAX} characters.`).optional(),
+  enabled: z.boolean().optional(),
   provider: z.string(),
   model: z.string().optional(),
-  role: z.string(),
-  access: z.string(),
+  role: z.enum(PROFILE_ROLES, { error: `Choose a role: ${PROFILE_ROLES.join(", ")}.` }),
+  access: z.enum(ACCESS, { error: `Choose an access level: ${ACCESS.join(", ")}.` }),
+  instructions: z.string().max(PROFILE_INSTRUCTIONS_MAX, `Instructions are at most ${PROFILE_INSTRUCTIONS_MAX} characters.`).optional(),
 });
+/** What the Profiles screen sends to add or update a profile. The server adds the version. Provider and model are checked against the host. */
+export const ProfileDraftSchema = ProfileSchema.omit({ v: true, enabled: true });
+export type ProfileDraft = z.output<typeof ProfileDraftSchema>;
+export const profileName = (p: { id: string; name?: string }) => p.name ?? p.id;
+export const isEnabled = (p: { enabled?: boolean }) => p.enabled !== false;
 export type Profile = z.output<typeof ProfileSchema>;
 
 // ---------- engine state ----------

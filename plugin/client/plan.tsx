@@ -5,7 +5,9 @@ import { View } from "react-native";
 import type { Plan } from "../shared/domain";
 import { DeleteDraftRpc, type DraftView, LaunchRpc, type ScriptView, ScriptsRpc } from "../shared/rpc";
 import { finalPlan } from "./plan-model";
-import { admitPlan, hostCaps, LATEST, MANAGED_LAUNCHES, TEMPLATES } from "../shared/templates";
+import { admitPlan, hostCaps, LATEST, MANAGED_LAUNCHES, TEMPLATES, TemplateRefusal } from "../shared/templates";
+import { latestProfiles } from "../shared/profiles";
+import { isEnabled } from "../shared/domain";
 import { Btn, Card, ErrorText, Field, Outgoing, Row, T, useUi } from "./ui";
 
 
@@ -47,11 +49,23 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
   const launch = useRpc(LaunchRpc);
   const [plan, setPlan] = useState(initial);
   const [kind, setKind] = useState<"research" | keyof typeof LATEST>("research");
-  const pickTemplate = (k: typeof kind) => { setKind(k); setRemoved(new Set()); setPlan(k === "research" ? initial : TEMPLATES[LATEST[k]]({ goal: initial.goal, seed: draft.id })); };
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [err, setErr] = useState<string>();
+  const pickTemplate = (k: typeof kind) => {
+    setKind(k);
+    setRemoved(new Set());
+    try {
+      setPlan(k === "research" ? initial : TEMPLATES[LATEST[k]]({ goal: initial.goal, seed: draft.id, profiles: snap.profiles }));
+      setErr(undefined);
+    } catch (e) {
+      // A template with no enabled profile for a seat refuses: keep the current plan and say why.
+      if (e instanceof TemplateRefusal) setErr(e.message);
+      else throw e;
+    }
+  };
   const [busy, setBusy] = useState(false);
-  const profiles = [...new Set(snap.profiles.map((p) => p.id))];
+  // Disabled profiles are not offered; a seat already on one is refused by the plan check.
+  const profiles = latestProfiles(snap.profiles).filter(isEnabled).map((p) => p.id);
   // Arena candidates share one brief: a task edit applies to all of them.
   const group = (id: string) => plan.nodes.find((n) => n.id === id)?.group;
   const edit = (id: string, patch: Partial<Plan["nodes"][number]>) => setPlan({ ...plan, nodes: plan.nodes.map((n) => (n.id === id ? { ...n, ...patch } : patch.task != null && n.group === "candidates" && group(id) === "candidates" ? { ...n, task: patch.task } : n)) });

@@ -1,4 +1,5 @@
-import type { Plan, Profile } from "../../shared/domain";
+import { isEnabled, type Plan, type Profile } from "../../shared/domain";
+import { latestProfiles } from "../../shared/profiles";
 
 export type PlanCheck = { ok: true; order: string[] } | { ok: false; errors: string[] };
 
@@ -10,12 +11,16 @@ export function checkPlan(plan: Plan, profiles: Profile[]): PlanCheck {
     if (ids.has(n.id)) errors.push(`Duplicate step id "${n.id}".`);
     ids.add(n.id);
   }
-  const known = new Set(profiles.map((p) => p.id));
+  // The newest version of each profile decides whether it exists and is enabled. Old events have no flag: absent means enabled.
+  const latest = latestProfiles(profiles);
+  const known = new Set(latest.map((p) => p.id));
+  const disabled = new Set(latest.filter((p) => !isEnabled(p)).map((p) => p.id));
   for (const n of plan.nodes) {
     for (const d of n.needs) if (!ids.has(d)) errors.push(`"${n.id}" needs "${d}", which is not in the plan.`);
     if (n.forkOf && !ids.has(n.forkOf)) errors.push(`"${n.id}" is forked from "${n.forkOf}", which is not in the plan.`);
     if (n.kind === "seat" && !n.profile) errors.push(`Seat "${n.id}" has no profile.`);
     if (n.kind === "seat" && n.profile && !known.has(n.profile)) errors.push(`Seat "${n.id}" uses profile "${n.profile}", which does not exist.`);
+    if (n.kind === "seat" && n.profile && disabled.has(n.profile)) errors.push(`Seat "${n.id}" uses profile "${n.profile}", which is disabled. Enable it or pick another profile.`);
     if (n.kind === "adapter" && !n.adapter) errors.push(`Adapter step "${n.id}" names no adapter.`);
   }
   if (errors.length) return { ok: false, errors };

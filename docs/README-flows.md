@@ -105,6 +105,7 @@ NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-b-walkthrough.cjs          
 NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-c-walkthrough.cjs          # 9
 NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-arena-walkthrough.cjs      # 11
 NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-reconnect-walkthrough.cjs  # 8
+NODE_PATH=/tmp/pwtest/node_modules node tests/plugin-profiles-walkthrough.cjs   # 8, isolated test daemon: see the file header
 pkill -f wsproxy.cjs; pkill -f spa.py
 ```
 

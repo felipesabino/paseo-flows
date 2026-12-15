@@ -11,8 +11,8 @@ import { start } from "./engine/world";
 import { Store } from "./store";
 
 // Frozen schema of each committed version: 3c5b294 shipped 2 migrations, c3d3e64 added tool_reports (3).
-const SCHEMA_TABLES: Record<number, string[]> = { 1: ["events", "outbox", "rejections"], 2: ["drafts", "profiles"], 3: ["tool_reports"] };
-const HEAD_SCHEMA = 3;
+const SCHEMA_TABLES: Record<number, string[]> = { 1: ["events", "outbox", "rejections"], 2: ["drafts", "profiles"], 3: ["tool_reports"], 4: [] };
+const HEAD_SCHEMA = 4;
 
 /** Turns a HEAD database into the given older version: drops the later tables and sets meta.schema, as that commit wrote it. */
 function downgrade(src: string, version: number) {

@@ -1,0 +1,161 @@
+// Arena and Interrogate as versioned plan generators. They emit ordinary plan nodes (seats, joins, gates); the engine
+// knows no template. Roles are pinned "id@vN" in the plan, so a running flow never changes under you.
+import type { Capability, Flow, Plan, PlanNode, Profile, Role } from "./domain";
+
+/** The operator's launch cap. A plan (and so the origin chat that proposes it) cannot raise it. Handoff: limits.managedLaunches. */
+export const MANAGED_LAUNCHES = 12;
+export const ISOLATED_ACCESS = ["isolatedWorktree", "disposableTestCopy"];
+// shortcut: a static table. pstack skills are installed for Claude Code on this host (~/.claude/plugins/cache/cursor-plugins/pstack);
+// Codex has none. Probe the host when a third provider or a second machine is used.
+export const PROVIDER_CAPS: Record<string, Capability[]> = { claude: ["pstack"], codex: [] };
+/** Isolation: dry run fakes copies; live, a seat gets its own Paseo worktree only when the origin is a git checkout (`copies`). */
+export const hostCaps = (dry: boolean, copies = false): Capability[] => (dry || copies ? ["isolation"] : []);
+
+const role = (id: string, brief: string, requires: Capability[] = [], pstack?: string): Role => ({ id, v: 1, brief, requires, ...(pstack ? { pstack } : {}) });
+export const ROLES: Record<string, Role> = {
+  candidate: role("candidate", "You are one of several candidates working on the same task, each in its own copy. You cannot see the others. Work only in your own copy and never write the origin checkout. Produce the artifact and a short rationale naming the alternatives you rejected. Report each check you ran as a finding with its command (repro), expected and actual output.", ["isolation"]),
+  judge: role("judge", "Score each candidate, by its label only, on each rubric criterion, and recommend a base. You are not told who or which model wrote a candidate; do not guess. Report one finding per candidate with its scores.", [], "Follow Phase C (Cross-judge) of the pstack arena skill."),
+  verifier: role("verifier", "Verify the selected candidate independently, in your own clean copy: rerun its checks and report each as a finding with command, expected and actual output. Do not fix anything.", ["isolation"]),
+  reviewer: role("reviewer", "Break this under your hypothesis. Prove each finding with a run in your own disposable copy: a failing test, a repro script or command output. Report each finding with the exact command (repro), the output it printed (actual) and the output the intent requires (expected). Leave out anything you did not run. No findings is a valid result. Do not fix anything.", ["isolation"], "Follow the adversary brief of the pstack interrogate skill."),
+  reproducer: role("reproducer", "Rerun each reviewer finding's command on a clean copy. Set verdict confirmed when the output shows the failure, unconfirmed when you could not run it (an unavailable fixture means unverified), dismissed when the run does not show it. Merge findings that share a root cause. Do not fix anything: a fix needs a new task.", ["isolation"]),
+};
+
+export type TemplateInput = {
+  goal: string;
+  /** Seeds the blind order of arena candidates; the draft id, so the same draft always gives the same plan. */
+  seed: string;
+  /** Arena: one profile per candidate; Interrogate: one profile per reviewer. */
+  seats?: string[];
+  judge?: string;
+  verifier?: string;
+  rubric?: string[];
+  hypotheses?: string[];
+  /** A new brief for a role: pinned as the next version ("judge@v2"). */
+  overrides?: Partial<Record<keyof typeof ROLES, Partial<Pick<Role, "brief" | "requires" | "pstack">>>>;
+};
+
+function pinRoles(ids: string[], overrides: TemplateInput["overrides"] = {}) {
+  const roles = ids.map((id) => { const o = overrides[id]; return o ? { ...ROLES[id], ...o, v: ROLES[id].v + 1 } : ROLES[id]; });
+  return { roles, ref: (id: string) => { const r = roles.find((x) => x.id === id)!; return `${r.id}@v${r.v}`; } };
+}
+
+/** FNV-1a; deterministic, so the stored plan (not a replay) carries the blind order. */
+const hash = (s: string) => { let h = 0x811c9dc5; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0; return h; };
+const LABELS = "ABCDEF";
+const base = { version: 1 as const, launchBudget: MANAGED_LAUNCHES, pingBudget: 2 };
+
+export const DEFAULT_RUBRIC = ["Correct on the stated task", "Passes the same checks", "Smallest change that works", "Clear boundary a maintainer can extend"];
+
+/** Arena v1: identical candidates in isolated copies, a judge that sees blind labels, a human selection gate, an independent verifier. */
+function arenaV1(i: TemplateInput): Plan {
+  const seats = i.seats ?? ["builder", "challenger"];
+  const order = seats.map((p, k) => ({ p, h: hash(`${i.seed}:${k}:${p}`) })).sort((a, b) => a.h - b.h).map((x) => x.p);
+  const labels = order.map((_, k) => LABELS[k]);
+  const { roles, ref } = pinRoles(["candidate", "judge", "verifier"], i.overrides);
+  const rubric = i.rubric ?? DEFAULT_RUBRIC;
+  const nodes: PlanNode[] = [
+    ...order.map((p, k): PlanNode => ({ id: labels[k], kind: "seat", profile: p, role: ref("candidate"), task: i.goal, needs: [], required: false, group: "candidates" })),
+    { id: "judge", kind: "seat", profile: i.judge ?? "challenger", role: ref("judge"), task: `Compare candidates ${labels.join(", ")} on this rubric: ${rubric.join("; ")}. Recommend a base.`, needs: labels, required: true },
+    { id: "pick", kind: "gate", select: labels, task: "Pick the winning candidate, or no winner", needs: ["judge"], required: true },
+    { id: "verify", kind: "seat", profile: i.verifier ?? "verifier", role: ref("verifier"), task: "Verify the selected candidate independently: rerun its checks in a clean copy", needs: ["pick"], required: true },
+  ];
+  return { ...base, goal: i.goal, done: "A human picked a candidate and a separate seat verified it, or no winner", maxActive: Math.min(8, seats.length), template: "arena@v1", roles, nodes };
+}
+
+export const DEFAULT_HYPOTHESES = ["It gives a wrong result on an edge input", "It breaks an existing caller, a retry or a restart"];
+
+/** Interrogate v1: reviewers with different failure hypotheses, each in a disposable copy, then one reproducer on a clean copy. No fix step. */
+function interrogateV1(i: TemplateInput): Plan {
+  const hyps = i.hypotheses ?? DEFAULT_HYPOTHESES;
+  const seats = i.seats ?? ["challenger", "verifier"];
+  const { roles, ref } = pinRoles(["reviewer", "reproducer"], i.overrides);
+  const ids = hyps.map((_, k) => `R${k + 1}`);
+  const nodes: PlanNode[] = [
+    ...hyps.map((h, k): PlanNode => ({ id: ids[k], kind: "seat", profile: seats[k % seats.length], role: ref("reviewer"), task: `${i.goal}\nHypothesis: ${h}`, needs: [], required: false, group: "reviewers" })),
+    { id: "repro", kind: "seat", profile: i.verifier ?? "verifier", role: ref("reproducer"), task: "Rerun every reviewer finding on a clean copy and mark it confirmed, unconfirmed or dismissed", needs: ids, required: true },
+  ];
+  return { ...base, goal: i.goal, done: "Every finding is confirmed, unconfirmed or dismissed by a rerun. Fixes need a new task.", maxActive: Math.min(8, hyps.length), template: "interrogate@v1", roles, nodes };
+}
+
+export const TEMPLATES: Record<string, (i: TemplateInput) => Plan> = { "arena@v1": arenaV1, "interrogate@v1": interrogateV1 };
+export const LATEST = { arena: "arena@v1", interrogate: "interrogate@v1" } as const;
+
+// ---------- reading a plan or flow ----------
+const latestProfile = (profiles: Profile[], id?: string) => profiles.filter((p) => p.id === id).sort((a, b) => b.v - a.v)[0];
+export const roleOf = (plan: Plan, n: PlanNode) => (n.role ? plan.roles?.find((r) => `${r.id}@v${r.v}` === n.role) : undefined);
+export const seatCaps = (p: Profile | undefined, host: Capability[]): Capability[] =>
+  [...(PROVIDER_CAPS[p?.provider ?? ""] ?? []), ...(p && ISOLATED_ACCESS.includes(p.access) && host.includes("isolation") ? (["isolation"] as const) : [])];
+
+/** A seat copy's branch, from its isolation key (`flow/attempt`). Deterministic, so the verifier can branch off the winner's. */
+export const branchFor = (key: string) => `flows/${key.replace(/[^A-Za-z0-9/_-]/g, "-")}`;
+/** Every branch this flow's isolated seats created, oldest first: what "Delete seat branches" lists and deletes. */
+export const seatBranches = (f: Flow) => Object.values(f.attempts)
+  .filter((a) => a.via === "launch" && ISOLATED_ACCESS.includes(f.profiles[a.profile]?.access ?? ""))
+  .map((a) => branchFor(`${f.id}/${a.id}`));
+
+/** The selection gate whose candidates include `id`, if any. */
+export const selectionOf = (f: Flow, id: string) => Object.values(f.nodes).find((g) => g.spec.select?.includes(id));
+/** A candidate stays blind (no profile, provider or model shown, no follow-up or fork) until its selection gate is done. */
+export const blinded = (f: Flow, id: string) => { const g = selectionOf(f, id); return !!g && g.status !== "done"; };
+
+// shortcut: a fixed word list; add a provider or model family here when Flows supports it.
+const MODEL_WORDS = /\b(claude|codex|anthropic|openai|gpt-?[\w.-]*|haiku|sonnet|opus|fable|gemini)(?![a-z])/gi;
+/** Text a blind reader may see: no commit trailer or author line, no provider or model name. */
+export const hideModel = (s: string) =>
+  s.split("\n").filter((l) => !/^\s*([\w-]+-by|author|committer|date):/i.test(l)).join("\n").replace(MODEL_WORDS, "[hidden]");
+
+/**
+ * Admission rules checked at launch, on top of the engine's checkPlan. Kept out of the reducer so flows stored before
+ * step 5 replay unchanged. `errors` refuse the launch; `warnings` are shown in the preview.
+ */
+export function admitPlan(plan: Plan, profiles: Profile[], host: Capability[]): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const byId = new Map(plan.nodes.map((n) => [n.id, n]));
+  const seats = plan.nodes.filter((n) => n.kind === "seat");
+  if (plan.launchBudget > MANAGED_LAUNCHES) errors.push(`The plan asks for ${plan.launchBudget} launches; the operator limit is ${MANAGED_LAUNCHES}.`);
+  if (seats.length > Math.min(plan.launchBudget, MANAGED_LAUNCHES)) errors.push(`The plan needs ${seats.length} launches; the launch budget is ${Math.min(plan.launchBudget, MANAGED_LAUNCHES)}.`);
+  if (plan.template && !TEMPLATES[plan.template]) errors.push(`Unknown template version ${plan.template}.`);
+  // A plan cannot redefine a built-in role under its version, or drop a capability the built-in role requires.
+  for (const r of plan.roles ?? []) {
+    const b = ROLES[r.id];
+    if (!b) continue;
+    if (r.v === b.v && JSON.stringify({ ...r, pstack: r.pstack }) !== JSON.stringify({ ...b, pstack: b.pstack })) errors.push(`Role ${r.id}@v${r.v} differs from the built-in ${r.id}@v${b.v}; a changed role needs a new version.`);
+    const dropped = b.requires.filter((c) => !r.requires.includes(c));
+    if (dropped.length) errors.push(`Role ${r.id}@v${r.v} drops ${dropped.join(", ")}, which ${r.id} requires.`);
+  }
+
+  for (const n of seats) {
+    const p = latestProfile(profiles, n.profile);
+    if (!p) continue; // checkPlan names a missing profile
+    const r = roleOf(plan, n);
+    if (n.role && !r) { errors.push(`Seat "${n.id}" pins role ${n.role}, which the plan does not define.`); continue; }
+    const caps = seatCaps(p, host);
+    if (ISOLATED_ACCESS.includes(p.access) && !host.includes("isolation")) errors.push(`Seat "${n.id}" (${p.id}, ${p.access}) needs an isolated copy, which needs an origin with a git checkout.`);
+    for (const c of r?.requires ?? []) {
+      if (caps.includes(c)) continue;
+      if (c === "isolation" && !ISOLATED_ACCESS.includes(p.access)) errors.push(`Seat "${n.id}" (role ${n.role}) must use a profile with an isolated copy; ${p.id} has ${p.access}.`);
+      else if (c !== "isolation") errors.push(`Seat "${n.id}" (role ${n.role}) needs ${c}, which ${p.provider} lacks.`);
+    }
+    if (r?.pstack && !caps.includes("pstack")) warnings.push(`Seat "${n.id}" runs on ${p.provider}, which has no pstack skills: its ${n.role} brief is adapted (the pstack instruction is left out).`);
+  }
+
+  // A selection gate: same brief, same inputs, same role, and no candidate can read another's work before judging.
+  const upstream = (id: string, seen = new Set<string>()): Set<string> => {
+    const n = byId.get(id);
+    for (const d of [...(n?.needs ?? []), ...(n?.forkOf ? [n.forkOf] : [])]) if (!seen.has(d)) { seen.add(d); upstream(d, seen); }
+    return seen;
+  };
+  for (const g of plan.nodes.filter((n) => n.select)) {
+    if (g.kind !== "gate") { errors.push(`"${g.id}" selects candidates but is not a gate.`); continue; }
+    const cands = g.select!.map((id) => byId.get(id));
+    if (cands.some((c) => !c || c.kind !== "seat")) { errors.push(`Gate "${g.id}" selects a step that is not a seat in the plan.`); continue; }
+    const [first] = cands as PlanNode[];
+    for (const c of cands as PlanNode[]) {
+      if (c.task !== first.task || c.role !== first.role || c.needs.join() !== first.needs.join()) errors.push(`Candidate "${c.id}" must have the same task, inputs and role as "${first.id}".`);
+      const sees = [...upstream(c.id)].filter((u) => g.select!.includes(u));
+      if (sees.length) errors.push(`Candidate "${c.id}" can see candidate ${sees.join(", ")} before judging.`);
+    }
+  }
+  return { errors, warnings };
+}

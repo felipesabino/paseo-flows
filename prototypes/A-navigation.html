@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paseo Flows · Prototype A r1 (simulated)</title>
+<style>
+:root{
+  --bg:#0e1015;--s1:#151920;--s2:#1b2029;--s3:#232a35;--border:#2b3340;--border2:#3a4454;
+  --fg:#e7eaf0;--muted:#9aa5b5;--dim:#6b7586;--accent:#8ab4ff;--accent-bg:#1d2b47;
+  --good:#5bd58a;--info:#6cb2ff;--warn:#f5c04a;--wait:#c59bff;--bad:#ff7b7b;
+  --r:10px;--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 var(--font)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#app{display:flex;flex-direction:column;height:100vh}
+
+/* demo toolbar: deliberately not product chrome */
+.demo{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:6px 12px;font-size:12px;color:#1b1400;
+  background:repeating-linear-gradient(135deg,#e9c46a,#e9c46a 12px,#e2b84f 12px,#e2b84f 24px);border-bottom:1px solid #000}
+.demo b{letter-spacing:.06em}
+.demo select,.demo button{background:#fff8e6;border:1px solid #8a6d1d;border-radius:6px;padding:2px 8px;color:#1b1400}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--s1);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.brand{font-weight:650;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.brand i{display:inline-block;width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,var(--accent),var(--wait))}
+.sel{background:var(--s2);border:1px solid var(--border);border-radius:8px;padding:6px 8px;max-width:360px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--s2);border:1px solid var(--border);border-radius:999px;padding:5px 10px;white-space:nowrap}
+.chip:hover{border-color:var(--border2)}
+.chip small{color:var(--muted)}
+.spacer{flex:1}
+.count{background:var(--warn);color:#201600;border-radius:999px;padding:0 7px;font-weight:700;font-size:12px}
+.count.zero{background:var(--s3);color:var(--muted)}
+
+/* body */
+.main{flex:1;display:flex;min-height:0}
+.center{flex:1;display:flex;flex-direction:column;min-width:0}
+.flowhead{padding:10px 14px 8px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.flowtitle{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.flowtitle h1{font-size:16px;margin:0;font-weight:650}
+.flowtitle span{color:var(--muted);font-size:12px}
+.flowtitle .ws{color:#0d0f14}
+.why{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--s1);border:1px solid var(--border);border-left:3px solid var(--warn);border-radius:8px;padding:7px 10px;font-size:13px}
+.why.wait{border-left-color:var(--wait)}
+.why.ok{border-left-color:var(--good)}
+.toolbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{background:var(--s1);border:0;padding:5px 12px}
+.seg button[aria-pressed=true]{background:var(--accent-bg);color:var(--accent);font-weight:600}
+.tb{background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:5px 10px;white-space:nowrap}
+.tb:hover:not(:disabled){border-color:var(--border2)}
+.tb[aria-pressed=true]{background:var(--accent-bg);color:var(--accent);border-color:var(--accent)}
+.zoomv{min-width:48px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums}
+.hint{color:var(--dim);font-size:12px}
+
+/* canvas */
+.canvas{flex:1;position:relative;overflow:hidden;background:
+  radial-gradient(circle,#232a36 1px,transparent 1.2px) 0 0/22px 22px,var(--bg);cursor:grab;touch-action:none}
+.canvas.dragging{cursor:grabbing}
+.world{position:absolute;left:0;top:0;transform-origin:0 0}
+.world svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.edge{fill:none;stroke:#4a5568;stroke-width:1.6}
+.edge.done{stroke:#5f7f6b}
+.edge.dim,.node.dim,.gbox.dim{opacity:.22}
+.edge.hot{stroke:var(--accent);stroke-width:2.2}
+.node{position:absolute;text-align:left;background:var(--s2);border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;
+  display:flex;flex-direction:column;gap:4px;box-shadow:0 1px 0 #0006;transition:box-shadow .12s,border-color .12s}
+.node:hover{border-color:var(--border2)}
+.node.sel{border-color:var(--accent);box-shadow:0 0 0 3px #8ab4ff40}
+.node{overflow:hidden}
+.node .t{font-weight:600;font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node .m{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .row{display:flex;gap:6px;align-items:center;justify-content:space-between}
+.node.k-origin,.node.k-delivery{background:#18202c;border-style:dashed}
+.node.k-group{background:#1a1f28;border-style:dashed;border-width:1.5px}
+.node.s-needs{border-color:#8f7027}
+.node.s-needs.sel{border-color:var(--accent)}
+.struct{position:absolute;width:36px;height:36px;display:grid;place-items:center;background:var(--s3);border:1px solid var(--border2);color:var(--muted);font-size:11px;font-weight:700;padding:0}
+.struct.fork{transform:rotate(45deg);border-radius:6px}
+.struct.fork span{transform:rotate(-45deg)}
+.struct.join{border-radius:50%}
+.struct.sel{border-color:var(--accent);box-shadow:0 0 0 3px #8ab4ff40}
+.slabel{position:absolute;font-size:10.5px;color:var(--dim);white-space:nowrap;transform:translateX(-50%);pointer-events:none}
+.gbox{position:absolute;border:1px dashed #3d4758;border-radius:14px;background:#ffffff05}
+.gbox button{position:absolute;left:8px;top:5px;background:var(--bg);border:1px solid var(--border);border-radius:6px;font-size:11.5px;padding:1px 8px;color:var(--muted)}
+.gbox button:hover{color:var(--fg)}
+
+/* status pill: glyph + text, never color alone */
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
+.pill .g{font-size:10px}
+.tone-good{color:var(--good)}.tone-info{color:var(--info)}.tone-warn{color:var(--warn)}.tone-wait{color:var(--wait)}.tone-muted{color:var(--muted)}.tone-bad{color:var(--bad)}
+.running .g{animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.running .g{animation:none}}
+.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+
+/* list view */
+.list{flex:1;overflow:auto;padding:10px 14px}
+.lrow{width:100%;display:grid;grid-template-columns:minmax(220px,2.2fr) 120px minmax(140px,1.2fr) minmax(160px,2fr);gap:10px;align-items:center;text-align:left;
+  background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:6px}
+.lrow.sel{border-color:var(--accent);box-shadow:0 0 0 3px #8ab4ff30}
+.lrow .t{font-weight:600}
+.lrow .sub{color:var(--muted);font-size:12px}
+.lsep{color:var(--dim);font-size:12px;margin:10px 0 6px;display:flex;gap:8px;align-items:center}
+.lsep:before{content:"";width:14px;border-top:1px solid var(--border2)}
+.lhead{display:grid;grid-template-columns:minmax(220px,2.2fr) 120px minmax(140px,1.2fr) minmax(160px,2fr);gap:10px;padding:0 11px 6px;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+
+/* inspector */
+.insp{width:350px;flex:none;border-left:1px solid var(--border);background:var(--s1);display:flex;flex-direction:column;min-height:0}
+.insp-h{padding:14px 16px 10px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.insp-h .kind{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.insp-h h2{margin:0;font-size:15px;line-height:1.3}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+.btn{background:var(--s3);border:1px solid var(--border2);border-radius:8px;padding:6px 12px}
+.btn.primary{background:var(--accent);color:#0b1426;border-color:var(--accent);font-weight:650}
+.btn:hover:not(:disabled){filter:brightness(1.1)}
+.tabs{display:flex;border-bottom:1px solid var(--border);padding:0 10px}
+.tabs button{background:none;border:0;padding:8px 8px;color:var(--muted);border-bottom:2px solid transparent}
+.tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--accent)}
+.insp-b{flex:1;overflow:auto;padding:12px 16px 20px}
+.kv{display:grid;grid-template-columns:112px 1fr;gap:7px 10px;font-size:13px;margin:0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.sect{margin:16px 0 6px;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.qbox{background:#2a2312;border:1px solid #6d5520;border-radius:8px;padding:9px 11px;margin:4px 0 2px}
+.ev{display:grid;grid-template-columns:44px 1fr;gap:8px;font-size:12.5px;padding:4px 0;border-bottom:1px solid var(--border)}
+.ev time{color:var(--dim);font-variant-numeric:tabular-nums}
+.note{color:var(--muted);font-size:12px}
+.mono{font-family:var(--mono);font-size:12px}
+
+/* popovers */
+.pop{position:absolute;z-index:30;background:var(--s1);border:1px solid var(--border2);border-radius:12px;box-shadow:0 12px 40px #000a;width:440px;max-width:calc(100vw - 16px);max-height:70vh;overflow:auto}
+.pop h3{margin:0;font-size:13px;padding:12px 14px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.inb{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:7px}
+.route{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;color:var(--muted)}
+.route b{color:var(--fg);font-weight:600}
+.ws{display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:5px;font-weight:650;font-size:11.5px;color:#0d0f14}
+.empty{padding:22px 16px;color:var(--muted);text-align:center}
+
+/* conversation overlay */
+.scrim{position:fixed;inset:0;background:#0009;z-index:40;display:flex;justify-content:center;align-items:stretch;padding:28px}
+.conv{background:var(--s1);border:1px solid var(--border2);border-radius:14px;width:760px;max-width:100%;display:flex;flex-direction:column;min-height:0;box-shadow:0 20px 60px #000c}
+.conv-h{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.conv-h .top2{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.conv-b{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:85%;padding:8px 11px;border-radius:10px;background:var(--s2);border:1px solid var(--border)}
+.msg.me{align-self:flex-end;background:var(--accent-bg);border-color:#2f4a7a}
+.msg.q{border-color:#8f7027;background:#2a2312}
+.msg .who{font-size:11px;color:var(--muted);margin-bottom:2px}
+.msg.sys{align-self:center;background:none;border:0;color:var(--dim);font-size:12px;text-align:center;max-width:100%}
+.conv-f{border-top:1px solid var(--border);padding:10px 16px 14px;display:flex;flex-direction:column;gap:6px}
+.to{font-size:12px;color:var(--muted)}
+.to b{color:var(--fg)}
+.compose{display:flex;gap:8px}
+.compose textarea{flex:1;resize:vertical;min-height:42px;background:var(--bg);border:1px solid var(--border2);border-radius:8px;padding:8px 10px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--s3);border:1px solid var(--border2);padding:8px 14px;border-radius:10px;z-index:60;box-shadow:0 8px 30px #0008}
+
+/* narrow layout */
+.narrow .demo span{display:none}
+.narrow .demo{padding:4px 10px}
+.narrow .brand{display:none}
+.narrow .top .sel{flex:1 1 100%;max-width:none}
+.narrow .top .spacer{display:none}
+.narrow .pop{left:8px !important;right:8px !important;width:auto}
+.narrow .main{flex-direction:column;min-height:0}
+.narrow .center{min-height:0}
+.ncards{flex:1;overflow:auto;padding:0 10px 20px}
+.nfilter{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0 8px;display:flex;gap:6px;border-bottom:1px solid var(--border);margin-bottom:8px}
+.ncard{width:100%;text-align:left;background:var(--s1);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;flex-direction:column;gap:5px}
+.ncard .t{font-weight:600}
+.ncard .sub{color:var(--muted);font-size:12.5px}
+.ndetail{position:fixed;inset:0;z-index:35;background:var(--s1);display:flex;flex-direction:column}
+.ndetail .insp{width:auto;border:0;flex:1}
+.nback{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border)}
+.narrow .scrim{padding:0}
+.narrow .conv{border-radius:0}
+.narrow .top .chip.origin small{display:none}
+@media (max-width:1100px){.top .chip.origin small,.top .chip small{display:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+/* ============================== FIXTURES ==============================
+   All names, providers, IDs and times below are SIMULATED.
+   Stable IDs: workspace ids, flow ids, node ids, attempt ids, agent ids. */
+const NOW = 14 * 60 + 20; // fixed simulated clock: 14:20
+const WORKSPACES = {
+  "ws-french-data": { name: "french-data", project: "Data market", color: "#8ab4ff" },
+  "ws-research-eu": { name: "research-eu", project: "Data market", color: "#f5a3c7" },
+  "ws-data-ingest": { name: "data-ingest", project: "Ingest", color: "#9be2b0" },
+};
+const PROVIDERS = { claude: "Claude Code", codex: "Codex", origin: "Origin agent", adapter: "External adapter" };
+
+const T = (title, extra) => ({ kind: "task", title, ...extra });
+const FIXTURES = {
+  capacity: { max: 3 },
+  flows: {
+    "fl-research": {
+      workspace: "ws-french-data", title: "Research · buyers of French data", started: 13 * 60 + 5,
+      origin: { agentId: "ag_main_7f3c", name: "Main chat", provider: "claude", model: "Opus 5.5", state: "idle" },
+      nodes: {
+        origin: { kind: "origin", title: "Main chat · plan approved", status: "done", lastChange: 13 * 60 + 5, provider: "claude", agentId: "ag_main_7f3c" },
+        plan: T("Plan · partition into 3 branches", { status: "done", role: "lead", provider: "origin", model: "Opus 5.5", lastChange: 13 * 60 + 6, activity: "Plan r2 frozen at launch", next: "—", agentId: "ag_main_7f3c" }),
+        fork: { kind: "fork", title: "Fork · 3 research branches" },
+        B1: T("B1 · International buyers of French data", { status: "done", role: "buyer", provider: "codex", model: "gpt-5.3", attempt: 1, agentId: "ag_b1_c41a", lastChange: 13 * 60 + 52, activity: "Report delivered · 7 findings, 12 sources", next: "Waiting for join", holdsSlot: false }),
+        B2: T("B2 · Solo data businesses", { status: "running", role: "analyst", provider: "claude", model: "Opus 5.5", attempt: 1, agentId: "ag_b2_9e07", lastChange: 14 * 60 + 17, activity: "Reading source 4 of ~9: data.gouv reuse stats", next: "Draft findings, then report", holdsSlot: true }),
+        B3: T("B3 · Actual requests and purchasing budgets", { status: "needs", role: "buyer", provider: "codex", model: "gpt-5.3", attempt: 1, agentId: "ag_b3_51d2", lastChange: 14 * 60 + 2, activity: "Paused on a scope question", next: "Resumes after your answer", holdsSlot: false, inbox: "in-1" }),
+        join: { kind: "join", title: "Join · all 3 required" },
+        S: T("Synthesis · reconcile B1–B3", { status: "pending", role: "lead", provider: "origin", model: "Opus 5.5", lastChange: 13 * 60 + 6, activity: "Not started", next: "Starts when all three branches report" }),
+        D: { kind: "delivery", title: "Reply to Main chat (preview first)", status: "pending", lastChange: 13 * 60 + 6, activity: "One reconciled message, after your merge review", next: "Merge preview" },
+      },
+      edges: [["origin", "plan"], ["plan", "fork"], ["fork", "B1"], ["fork", "B2"], ["fork", "B3"], ["B1", "join"], ["B2", "join"], ["B3", "join"], ["join", "S"], ["S", "D"]],
+      groups: { "g-branches": { label: "Research branches", members: ["B1", "B2", "B3"] } },
+    },
+    "fl-large": {
+      workspace: "ws-french-data", title: "EU data market scan (nested)", started: 12 * 60 + 40,
+      origin: { agentId: "ag_main_7f3c", name: "Main chat", provider: "claude", model: "Opus 5.5", state: "idle" },
+      nodes: {
+        origin: { kind: "origin", title: "Main chat · scan requested", status: "done", lastChange: 12 * 60 + 40, provider: "claude", agentId: "ag_main_7f3c" },
+        plan: T("Plan · 3 regions, 2 nested splits", { status: "done", role: "lead", provider: "origin", model: "Opus 5.5", lastChange: 12 * 60 + 42, activity: "Plan r1 frozen", next: "—" }),
+        fork: { kind: "fork", title: "Fork · regions" },
+        fFR: { kind: "fork", title: "Fork · France" },
+        FRb: T("FR · Buyers", { status: "done", role: "buyer", provider: "codex", model: "gpt-5.3", attempt: 1, agentId: "ag_frb_220c", lastChange: 13 * 60 + 31, activity: "Report delivered · 5 findings", next: "Waiting for FR join" }),
+        FRs: T("FR · Sellers and resellers", { status: "running", role: "analyst", provider: "claude", model: "Sonnet 5.5", attempt: 2, agentId: "ag_frs_77b1", lastChange: 14 * 60 + 15, activity: "Attempt 2 · comparing 3 reseller price lists", next: "Report", holdsSlot: true }),
+        jFR: { kind: "join", title: "Join · France" },
+        fDE: { kind: "fork", title: "Fork · Germany" },
+        DEb: T("DE · Buyers", { status: "done", role: "buyer", provider: "codex", model: "gpt-5.3", attempt: 1, agentId: "ag_deb_0a9f", lastChange: 13 * 60 + 48, activity: "Report delivered · 4 findings", next: "Waiting for DE join" }),
+        DEr: T("DE · Regulatory constraints on resale of public-sector geospatial data under the Data Governance Act and national open-data law", { status: "running", role: "analyst", provider: "claude", model: "Opus 5.5", attempt: 1, agentId: "ag_der_3c55", lastChange: 14 * 60 + 19, activity: "Checking §§ 5–7 DGA against the Länder rules", next: "Report", holdsSlot: true }),
+        jDE: { kind: "join", title: "Join · Germany" },
+        NL: T("NL · Buyers and sellers", { status: "queued", role: "buyer", provider: "codex", model: "gpt-5.3", attempt: 0, lastChange: 13 * 60 + 50, activity: "Queued · all 3 model slots in use", next: "Starts when a slot frees (position 1)" }),
+        join: { kind: "join", title: "Join · all regions" },
+        S: T("Synthesis · EU market map", { status: "pending", role: "lead", provider: "origin", model: "Opus 5.5", lastChange: 12 * 60 + 42, activity: "Not started", next: "Starts when all regions report" }),
+        R: T("Review · challenge synthesis", { status: "pending", role: "challenger", provider: "codex", model: "gpt-5.3", lastChange: 12 * 60 + 42, activity: "Not started", next: "After synthesis" }),
+        D: { kind: "delivery", title: "Reply to Main chat (preview first)", status: "pending", lastChange: 12 * 60 + 42, activity: "Waiting", next: "Merge preview" },
+      },
+      edges: [["origin", "plan"], ["plan", "fork"], ["fork", "fFR"], ["fork", "fDE"], ["fork", "NL"], ["fFR", "FRb"], ["fFR", "FRs"], ["FRb", "jFR"], ["FRs", "jFR"], ["fDE", "DEb"], ["fDE", "DEr"], ["DEb", "jDE"], ["DEr", "jDE"], ["jFR", "join"], ["jDE", "join"], ["NL", "join"], ["join", "S"], ["S", "R"], ["R", "D"]],
+      groups: {
+        "g-regions": { label: "Regions", members: ["fFR", "FRb", "FRs", "jFR", "fDE", "DEb", "DEr", "jDE", "NL"] },
+        "g-fr": { label: "France", members: ["fFR", "FRb", "FRs", "jFR"] },
+        "g-de": { label: "Germany", members: ["fDE", "DEb", "DEr", "jDE"] },
+      },
+    },
+    "fl-pipeline": {
+      workspace: "ws-data-ingest", title: "Pipeline · ingest v2.3 release", started: 11 * 60 + 10,
+      origin: { agentId: "ag_ops_12aa", name: "Ops chat", provider: "claude", model: "Opus 5.5", state: "idle" },
+      nodes: {
+        origin: { kind: "origin", title: "Ops chat · release v2.3", status: "done", lastChange: 11 * 60 + 10, provider: "claude", agentId: "ag_ops_12aa" },
+        build: T("Build · ingest v2.3", { status: "done", role: "builder", provider: "claude", model: "Opus 5.5", attempt: 1, agentId: "ag_bld_5f10", lastChange: 12 * 60 + 2, activity: "Commit 4e1c9a2 · image digest sha256:91af…", next: "—" }),
+        test: T("Tests · local suite", { status: "done", role: "adapter", provider: "adapter", lastChange: 12 * 60 + 14, activity: "312 passed, 0 failed", next: "—" }),
+        review: T("Review · challenger", { status: "done", role: "challenger", provider: "codex", model: "gpt-5.3", attempt: 1, agentId: "ag_rev_88c2", lastChange: 12 * 60 + 40, activity: "Approved · 2 nits deferred", next: "—" }),
+        watch: T("Watch · current production job", { status: "done", role: "adapter", provider: "adapter", lastChange: 13 * 60 + 58, activity: "Job #4790 finished OK", next: "—" }),
+        release: T("Release gate · you authorized v2.3", { status: "done", role: "gate", provider: "adapter", lastChange: 13 * 60 + 59, activity: "Authorized for eu-west · digest sha256:91af…", next: "—" }),
+        deploy: T("Deploy · waiting for eu-west lock", { status: "waiting", role: "adapter", provider: "adapter", lastChange: 14 * 60 + 18, activity: "Lock held by nightly-backfill #4821 (another team)", next: "Check again at 14:22", holdsSlot: false,
+          wait: { condition: "eu-west ingest lease is free", holder: "nightly-backfill #4821 (data-platform team)", queue: null, lastCheck: 14 * 60 + 18, nextCheck: 14 * 60 + 22, every: "2 min", policy: "Checkpoint (model slot released)", since: 14 * 60 } }),
+        run: T("Run · submit once", { status: "pending", role: "adapter", provider: "adapter", lastChange: 11 * 60 + 10, activity: "Not started", next: "Right after deploy, under the same lock" }),
+        observe: T("Observe · job status", { status: "pending", role: "adapter", provider: "adapter", lastChange: 11 * 60 + 10, activity: "Not started", next: "—" }),
+        validate: T("Validate · data checks", { status: "pending", role: "adapter", provider: "adapter", lastChange: 11 * 60 + 10, activity: "Not started", next: "—" }),
+        report: T("Report to Ops chat", { status: "pending", role: "lead", provider: "origin", model: "Opus 5.5", lastChange: 11 * 60 + 10, activity: "Not started", next: "—" }),
+      },
+      edges: [["origin", "build"], ["origin", "watch"], ["build", "test"], ["build", "review"], ["test", "release"], ["review", "release"], ["watch", "release"], ["release", "deploy"], ["deploy", "run"], ["run", "observe"], ["observe", "validate"], ["validate", "report"]],
+      groups: { "g-checks": { label: "Checks before release", members: ["test", "review", "watch"] } },
+    },
+    "fl-eu-pilot": {
+      workspace: "ws-research-eu", title: "Research · EU buyers pilot", started: 12 * 60 + 15,
+      origin: { agentId: "ag_eu_3b90", name: "EU pilot chat", provider: "codex", model: "gpt-5.3", state: "busy" },
+      nodes: {
+        origin: { kind: "origin", title: "EU pilot chat · plan approved", status: "done", lastChange: 12 * 60 + 15, provider: "codex", agentId: "ag_eu_3b90" },
+        fork: { kind: "fork", title: "Fork · 3 branches" },
+        R1: T("R1 · EU buyers", { status: "done", role: "buyer", provider: "codex", model: "gpt-5.3", attempt: 1, agentId: "ag_r1_e001", lastChange: 13 * 60 + 2, activity: "Report delivered", next: "—" }),
+        R2: T("R2 · EU resellers", { status: "done", role: "analyst", provider: "claude", model: "Sonnet 5.5", attempt: 1, agentId: "ag_r2_e002", lastChange: 13 * 60 + 20, activity: "Report delivered", next: "—" }),
+        R3: T("R3 · Requests and budgets (EU)", { status: "needs", role: "buyer", provider: "codex", model: "gpt-5.3", attempt: 2, agentId: "ag_r3_e7d3", lastChange: 13 * 60 + 41, activity: "Paused on a scope question", next: "Resumes after your answer", inbox: "in-2" }),
+        join: { kind: "join", title: "Join · all 3 required" },
+        S: T("Synthesis · EU pilot", { status: "pending", role: "lead", provider: "origin", model: "gpt-5.3", lastChange: 12 * 60 + 15, activity: "Not started", next: "Starts when R3 reports" }),
+      },
+      edges: [["origin", "fork"], ["fork", "R1"], ["fork", "R2"], ["fork", "R3"], ["R1", "join"], ["R2", "join"], ["R3", "join"], ["join", "S"]],
+      groups: {},
+    },
+  },
+  inbox: [
+    { id: "in-1", type: "Question", flow: "fl-research", node: "B3", attempt: 1, asked: 14 * 60 + 2, unblocks: "B3, then Synthesis",
+      question: "Do academic requests count as purchasing demand?",
+      context: "3 of 11 requests found so far come from universities. They rarely pay list price. Counting them changes the demand estimate by about 25%." },
+    { id: "in-2", type: "Question", flow: "fl-eu-pilot", node: "R3", attempt: 2, asked: 13 * 60 + 41, unblocks: "R3, then EU pilot synthesis",
+      question: "Do academic requests count as purchases?",
+      context: "EU pilot only. Two Dutch universities asked for bulk exports under a research licence." },
+  ],
+  transcripts: {
+    "fl-research/origin": [
+      { who: "you", t: 13 * 60 + 1, text: "Who actually buys French public data products? I want evidence, not founder claims." },
+      { who: "agent", t: 13 * 60 + 4, text: "Proposed a 3-branch research plan: B1 international buyers, B2 solo data businesses, B3 actual requests and budgets. Each branch returns sourced findings with limitations." },
+      { who: "sys", t: 13 * 60 + 5, text: "Flow “Research · buyers of French data” started from this message. This chat stays free; the flow will send one reconciled reply here." },
+      { who: "you", t: 13 * 60 + 30, text: "Meanwhile, draft the landing page copy for the pilot." },
+      { who: "agent", t: 13 * 60 + 36, text: "Draft saved to docs/landing.md. Not related to the running flow." },
+    ],
+    "fl-research/B1": [
+      { who: "sys", t: 13 * 60 + 6, text: "Seat B1 · buyer profile · Codex gpt-5.3 · brief r2" },
+      { who: "agent", t: 13 * 60 + 52, text: "Report ready: 7 findings, 12 sources. Strongest: two Swiss insurers buy cadastral enrichments yearly (invoices cited by the reseller, not verified)." },
+    ],
+    "fl-research/B2": [
+      { who: "sys", t: 13 * 60 + 6, text: "Seat B2 · analyst profile · Claude Code Opus 5.5 · brief r2" },
+      { who: "agent", t: 13 * 60 + 40, text: "Found 14 solo businesses reselling French open data. Separating verified revenue from founder claims." },
+      { who: "agent", t: 14 * 60 + 17, text: "Reading source 4 of ~9: data.gouv reuse statistics." },
+    ],
+    "fl-research/B3": [
+      { who: "sys", t: 13 * 60 + 6, text: "Seat B3 · buyer profile · Codex gpt-5.3 · brief r2" },
+      { who: "agent", t: 13 * 60 + 58, text: "11 concrete data requests found on forums and tenders. 3 come from universities." },
+      { who: "q", t: 14 * 60 + 2, text: "Do academic requests count as purchasing demand? They rarely pay list price. Counting them changes the estimate by about 25%." },
+    ],
+    "fl-eu-pilot/R3": [
+      { who: "sys", t: 13 * 60 + 9, text: "Seat R3 · attempt 2 · Codex gpt-5.3" },
+      { who: "q", t: 13 * 60 + 41, text: "Do academic requests count as purchases? Two Dutch universities asked for bulk exports under a research licence." },
+    ],
+    "fl-pipeline/origin": [
+      { who: "you", t: 11 * 60 + 8, text: "Ship ingest v2.3 to eu-west after tests and review. Don't fight the backfill for the lock." },
+      { who: "sys", t: 11 * 60 + 10, text: "Flow “Pipeline · ingest v2.3 release” started from this message." },
+    ],
+  },
+};
+
+/* ============================== DOMAIN ============================== */
+const STATUS = {
+  done:    { label: "Done",      glyph: "✓", tone: "good" },
+  running: { label: "Running",   glyph: "●", tone: "info" },
+  needs:   { label: "Needs you", glyph: "?", tone: "warn" },
+  waiting: { label: "Waiting",   glyph: "⏸", tone: "wait" },
+  queued:  { label: "Queued",    glyph: "≡", tone: "muted" },
+  pending: { label: "Pending",   glyph: "○", tone: "muted" },
+};
+const isStruct = n => n.kind === "fork" || n.kind === "join";
+const clone = o => JSON.parse(JSON.stringify(o));
+const fmtT = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const ago = m => { const d = NOW - m; return d < 1 ? "just now" : d < 60 ? `${d} min ago` : `${Math.floor(d / 60)} h ${d % 60} min ago`; };
+
+function preds(flow, id) { return flow.edges.filter(e => e[1] === id).map(e => e[0]); }
+function succs(flow, id) { return flow.edges.filter(e => e[0] === id).map(e => e[1]); }
+function topo(flow) {
+  const ids = Object.keys(flow.nodes), indeg = {}, out = [];
+  ids.forEach(i => indeg[i] = preds(flow, i).length);
+  const q = ids.filter(i => !indeg[i]);
+  while (q.length) { const n = q.shift(); out.push(n); succs(flow, n).forEach(s => { if (--indeg[s] === 0) q.push(s); }); }
+  return out;
+}
+function closure(flow, id, dir) {
+  const seen = new Set(), stack = [id], next = dir === "up" ? preds : succs;
+  while (stack.length) next(flow, stack.pop()).forEach(n => { if (!seen.has(n)) { seen.add(n); stack.push(n); } });
+  return seen;
+}
+// Nearest unfinished task ancestors, looking through fork/join nodes.
+function blockers(flow, id) {
+  const out = [], seen = new Set();
+  const walk = n => preds(flow, n).forEach(p => {
+    if (seen.has(p)) return; seen.add(p);
+    const pn = flow.nodes[p];
+    if (isStruct(pn)) walk(p); else if (pn.status !== "done") out.push(p);
+  });
+  walk(id); return out;
+}
+function unblocks(flow, id) {
+  const out = [], seen = new Set();
+  const walk = n => succs(flow, n).forEach(s => { if (seen.has(s)) return; seen.add(s); isStruct(flow.nodes[s]) ? walk(s) : out.push(s); });
+  walk(id); return out;
+}
+function activeTurns(data) {
+  const out = [];
+  for (const [fid, f] of Object.entries(data.flows)) for (const [nid, n] of Object.entries(f.nodes)) if (n.status === "running" && n.holdsSlot) out.push({ fid, nid });
+  return out;
+}
+function queuedTurns(data) {
+  const out = [];
+  for (const [fid, f] of Object.entries(data.flows)) for (const [nid, n] of Object.entries(f.nodes)) if (n.status === "queued") out.push({ fid, nid });
+  return out;
+}
+function openInbox(data) { return data.inbox.filter(i => !i.resolved); }
+function flowSummary(flow) {
+  const c = {}; Object.values(flow.nodes).forEach(n => { if (!isStruct(n) && n.kind === "task") c[n.status] = (c[n.status] || 0) + 1; });
+  return ["needs", "running", "waiting", "queued", "done"].filter(k => c[k]).map(k => `${c[k]} ${STATUS[k].label.toLowerCase()}`).join(" · ");
+}
+
+/* ---- visible graph after collapsing groups ---- */
+function groupsOf(flow, id) { return Object.entries(flow.groups).filter(([, g]) => g.members.includes(id)).map(([gid]) => gid); }
+function visibleGraph(flow, collapsed) {
+  const rep = id => {
+    const cg = groupsOf(flow, id).filter(g => collapsed.includes(g));
+    if (!cg.length) return id;
+    cg.sort((a, b) => flow.groups[b].members.length - flow.groups[a].members.length);
+    return "grp:" + cg[0];
+  };
+  const nodes = {}, order = topo(flow);
+  order.forEach(id => {
+    const r = rep(id);
+    if (r === id) nodes[id] = flow.nodes[id];
+    else if (!nodes[r]) {
+      const gid = r.slice(4), g = flow.groups[gid];
+      nodes[r] = { kind: "group", gid, title: g.label, members: g.members };
+    }
+  });
+  const seen = new Set(), edges = [];
+  flow.edges.forEach(([a, b]) => { const ra = rep(a), rb = rep(b), k = ra + ">" + rb; if (ra !== rb && !seen.has(k)) { seen.add(k); edges.push([ra, rb]); } });
+  return { nodes, edges, rep };
+}
+const SIZE = k => (k === "fork" || k === "join") ? { w: 36, h: 36 } : (k === "origin" || k === "delivery") ? { w: 176, h: 96 } : { w: 224, h: 96 };
+// Deterministic layered layout: column = longest path depth, row order by parent barycenter.
+function layout(vg, flow) {
+  const ids = Object.keys(vg.nodes), P = id => vg.edges.filter(e => e[1] === id).map(e => e[0]);
+  const depth = {};
+  const d = id => depth[id] ?? (depth[id] = Math.max(0, ...P(id).map(p => d(p) + 1)));
+  ids.forEach(d);
+  const layers = [];
+  ids.forEach((id, i) => (layers[depth[id]] ||= []).push({ id, i }));
+  const pos = {}; let x = 0;
+  const groupKey = id => { const n = vg.nodes[id]; if (n.kind === "group") return n.gid; const gs = groupsOf(flow, id).filter(g => vg.nodes["grp:" + g] === undefined); return gs.sort((a, b) => flow.groups[a].members.length - flow.groups[b].members.length)[0] || ""; };
+  layers.forEach(layer => {
+    layer.forEach(o => { const ps = P(o.id).filter(p => pos[p]); o.bc = ps.length ? ps.reduce((s, p) => s + pos[p].cy, 0) / ps.length : 0; });
+    layer.sort((a, b) => a.bc - b.bc || a.i - b.i);
+    const w = Math.max(...layer.map(o => SIZE(vg.nodes[o.id].kind).w));
+    let y = 0; const placed = [];
+    layer.forEach((o, k) => {
+      const s = SIZE(vg.nodes[o.id].kind);
+      if (k) y += (groupKey(o.id) !== groupKey(layer[k - 1].id) ? 74 : 26);
+      placed.push({ id: o.id, y, s }); y += s.h;
+    });
+    const off = -y / 2;
+    placed.forEach(p => { pos[p.id] = { x: x + (w - p.s.w) / 2, y: p.y + off, w: p.s.w, h: p.s.h, cy: p.y + off + p.s.h / 2 }; });
+    x += w + 52;
+  });
+  return pos;
+}
+function bounds(rects) {
+  const xs = rects.flatMap(r => [r.x, r.x + r.w]), ys = rects.flatMap(r => [r.y, r.y + r.h]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+function fitViewport(rects, W, H) {
+  const b = bounds(rects), pad = 56;
+  const scale = Math.max(0.3, Math.min(1.25, (W - pad * 2) / b.w, (H - pad * 2) / b.h));
+  return { scale, tx: W / 2 - (b.x + b.w / 2) * scale, ty: H / 2 - (b.y + b.h / 2) * scale };
+}
+
+/* ============================== STATE ============================== */
+function initialState(scenario = "default") {
+  const data = clone(FIXTURES);
+  if (scenario === "empty") data.inbox.forEach(i => { i.resolved = true; const f = data.flows[i.flow]; f.nodes[i.node].status = "done"; f.nodes[i.node].activity = "Report delivered"; });
+  return {
+    scenario, data,
+    flowId: "fl-research", view: "graph", tab: "overview",
+    selected: { "fl-research": "S" }, viewports: {}, collapsed: {}, focus: {},
+    popover: null, conv: null, toast: null, drafts: {},
+    narrow: { filter: "all", detail: null, scroll: 0 },
+  };
+}
+function reduce(s, ev) {
+  const flow = s.data.flows[s.flowId];
+  switch (ev.type) {
+    case "SET_FLOW": return { ...s, flowId: ev.id, popover: null, tab: "overview", narrow: { ...s.narrow, detail: null } };
+    case "SELECT": return { ...s, selected: { ...s.selected, [ev.flowId || s.flowId]: ev.id }, flowId: ev.flowId || s.flowId };
+    case "SET_VIEW": return { ...s, view: ev.view };
+    case "SET_TAB": return { ...s, tab: ev.tab };
+    case "VIEWPORT": return { ...s, viewports: { ...s.viewports, [ev.flowId]: ev.vp } };
+    case "TOGGLE_GROUP": {
+      const cur = s.collapsed[s.flowId] || [], on = cur.includes(ev.gid);
+      const sel = s.selected[s.flowId];
+      const selected = on && sel === "grp:" + ev.gid ? { ...s.selected, [s.flowId]: flow.groups[ev.gid].members.find(m => !isStruct(flow.nodes[m])) } : (!on && flow.groups[ev.gid].members.includes(sel) ? { ...s.selected, [s.flowId]: "grp:" + ev.gid } : s.selected);
+      return { ...s, collapsed: { ...s.collapsed, [s.flowId]: on ? cur.filter(g => g !== ev.gid) : [...cur, ev.gid] }, selected };
+    }
+    case "FOCUS": return { ...s, focus: { ...s.focus, [s.flowId]: ev.id } };
+    case "POPOVER": return { ...s, popover: s.popover === ev.name ? null : ev.name };
+    case "CLOSE_POPOVER": return { ...s, popover: null };
+    case "OPEN_CONV": return { ...s, popover: null, conv: { flowId: ev.flowId, nodeId: ev.nodeId, returnTo: { flowId: s.flowId, selected: s.selected[s.flowId], vp: s.viewports[s.flowId], focusKey: ev.focusKey } } };
+    case "CLOSE_CONV": return { ...s, conv: null, flowId: s.conv.returnTo.flowId, selected: { ...s.selected, [s.conv.returnTo.flowId]: s.conv.returnTo.selected }, viewports: s.conv.returnTo.vp ? { ...s.viewports, [s.conv.returnTo.flowId]: s.conv.returnTo.vp } : s.viewports };
+    case "DRAFT": return { ...s, drafts: { ...s.drafts, [ev.key]: ev.text } };
+    case "SEND": {
+      const data = clone(s.data), key = `${ev.flowId}/${ev.nodeId}`, f = data.flows[ev.flowId], n = f.nodes[ev.nodeId];
+      const tr = (data.transcripts[key] ||= []);
+      tr.push({ who: "you", t: NOW, text: ev.text });
+      let toast;
+      if (ev.nodeId === "origin") {
+        tr.push({ who: "sys", t: NOW, text: "Sent to the main chat only. Running branches are unaffected." });
+        toast = `Sent to ${f.origin.name} only`;
+      } else if (n.status === "needs") {
+        const item = data.inbox.find(i => i.id === n.inbox); if (item) item.resolved = true;
+        const full = activeTurns(data).length >= data.capacity.max;
+        n.status = full ? "queued" : "running"; n.holdsSlot = !full; n.lastChange = NOW;
+        n.activity = full ? `Answer received · queued, all ${data.capacity.max} model slots in use` : "Answer received · resuming";
+        n.next = full ? "Resumes when a slot frees" : "Continue research";
+        tr.push({ who: "sys", t: NOW, text: `Delivered to ${ev.nodeId} · attempt ${n.attempt} only. ${full ? `It is queued: all ${data.capacity.max} model slots are busy.` : "It resumes now."}` });
+        toast = `Answer delivered to ${ev.nodeId} in ${WORKSPACES[f.workspace].name}`;
+      } else {
+        tr.push({ who: "sys", t: NOW, text: n.status === "running" ? `Queued as a follow-up. ${ev.nodeId} reads it after its current turn ends.` : `Follow-up sent to ${ev.nodeId}. It reuses the same session.` });
+        toast = `Follow-up queued for ${ev.nodeId}`;
+      }
+      return { ...s, data, drafts: { ...s.drafts, [key]: "" }, toast };
+    }
+    case "TOAST_DONE": return { ...s, toast: null };
+    case "NARROW_FILTER": return { ...s, narrow: { ...s.narrow, filter: ev.filter } };
+    case "NARROW_OPEN": return { ...s, selected: { ...s.selected, [s.flowId]: ev.id }, narrow: { ...s.narrow, detail: ev.id, scroll: ev.scroll } };
+    case "NARROW_BACK": return { ...s, narrow: { ...s.narrow, detail: null } };
+    case "RESET": return initialState(ev.scenario ?? s.scenario);
+    default: return s;
+  }
+}
+
+/* ============================== VIEW ============================== */
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pill = st => { const S = STATUS[st] || STATUS.pending; return `<span class="pill tone-${S.tone} ${st}"><span class="g" aria-hidden="true">${S.glyph}</span>${S.label}</span>`; };
+const wsTag = wid => { const w = WORKSPACES[wid]; return `<span class="ws" style="background:${w.color}">${esc(w.name)}</span>`; };
+const prov = n => n.provider ? `${PROVIDERS[n.provider]}${n.model ? " · " + n.model : ""}` : "";
+const isNarrow = () => window.innerWidth < 760;
+
+let S = initialState();
+function dispatch(ev) {
+  S = reduce(S, ev);
+  render();
+  if (ev.type === "SEND") { clearTimeout(dispatch.t); dispatch.t = setTimeout(() => dispatch({ type: "TOAST_DONE" }), 2600); }
+}
+window.__flows = { get state() { return S; }, dispatch };
+
+function nodeLabel(flow, id) {
+  if (id.startsWith("grp:")) return flow.groups[id.slice(4)].label;
+  const n = flow.nodes[id]; return n.title.split(" · ")[0];
+}
+function chipFor(flow, id) {
+  const n = flow.nodes[id];
+  return `<button class="chip" data-act="select" data-id="${id}" data-key="chip-${id}">${pill(n.status)} ${esc(nodeLabel(flow, id))}</button>`;
+}
+function whyBanner(flow) {
+  const waits = Object.entries(flow.nodes).filter(([, n]) => n.status === "waiting");
+  if (waits.length) {
+    const [id, n] = waits[0], w = n.wait;
+    return `<div class="why wait" role="status"><b>${esc(nodeLabel(flow, id))}</b> is waiting: ${esc(w.condition)} · held by ${esc(w.holder)}. <span>No model is active in this flow.</span> <span class="note">Next check ${fmtT(w.nextCheck)} (every ${w.every}).</span> <button class="link" data-act="select" data-id="${id}" data-key="why-${id}">Show</button></div>`;
+  }
+  const target = topo(flow).find(id => { const n = flow.nodes[id]; return n.kind === "task" && n.status === "pending" && blockers(flow, id).length; });
+  if (!target) return `<div class="why ok" role="status">Nothing is blocked.</div>`;
+  const bl = blockers(flow, target);
+  const needs = bl.filter(b => flow.nodes[b].status === "needs").length;
+  return `<div class="why${needs ? "" : " wait"}" role="status"><b>${esc(nodeLabel(flow, target))}</b> is waiting on ${bl.length} step${bl.length > 1 ? "s" : ""}: ${bl.map(b => chipFor(flow, b)).join(" ")}${needs ? ` <span class="note">${needs} need${needs > 1 ? "" : "s"} your answer.</span>` : ""}</div>`;
+}
+
+function renderTop() {
+  const d = S.data, flow = d.flows[S.flowId], act = activeTurns(d), inb = openInbox(d);
+  const opts = Object.entries(WORKSPACES).map(([wid, w]) => {
+    const fl = Object.entries(d.flows).filter(([, f]) => f.workspace === wid);
+    return `<optgroup label="${esc(w.project)} › ${esc(w.name)}">${fl.map(([fid, f]) => `<option value="${fid}"${fid === S.flowId ? " selected" : ""}>${esc(f.title)}${openInbox(d).some(i => i.flow === fid) ? " · needs you" : ""}</option>`).join("")}</optgroup>`;
+  }).join("");
+  return `<header class="top">
+    <span class="brand"><i aria-hidden="true"></i>Flows</span>
+    <label class="sr" for="flowsel">Project and flow</label>
+    <select id="flowsel" class="sel" data-key="flowsel">${opts}</select>
+    <button class="chip origin" data-act="open-origin" data-key="origin" title="Open the conversation this flow reports to">
+      <span aria-hidden="true">↩</span> Origin: <b>${esc(flow.origin.name)}</b> <small>${esc(PROVIDERS[flow.origin.provider])} · ${flow.origin.state === "busy" ? "busy" : "idle, free to chat"}</small></button>
+    <span class="spacer"></span>
+    <button class="chip" data-act="pop" data-name="capacity" data-key="cap" aria-expanded="${S.popover === "capacity"}" title="Model turns running now, across all flows">
+      Models <b>${act.length}/${d.capacity.max}</b> <small>active</small></button>
+    <button class="chip" data-act="pop" data-name="inbox" data-key="inbox" aria-expanded="${S.popover === "inbox"}">
+      Inbox <span class="count${inb.length ? "" : " zero"}">${inb.length}</span></button>
+  </header>`;
+}
+
+function renderGraph(flow) {
+  const collapsed = S.collapsed[S.flowId] || [], vg = visibleGraph(flow, collapsed), pos = layout(vg, flow);
+  const sel = S.selected[S.flowId], focus = S.focus[S.flowId];
+  let rel = null;
+  if (focus && vg.nodes[focus]) {
+    const realId = focus.startsWith("grp:") ? flow.groups[focus.slice(4)].members[0] : focus;
+    rel = new Set([focus, ...[...closure(flow, realId, "up"), ...closure(flow, realId, "down")].map(vg.rep)]);
+  }
+  const dim = id => rel && !rel.has(id) ? " dim" : "";
+  const edges = vg.edges.map(([a, b]) => {
+    const p = pos[a], q = pos[b], x1 = p.x + p.w, y1 = p.y + p.h / 2, x2 = q.x - 3, y2 = q.y + q.h / 2, c = Math.max(30, (x2 - x1) / 2);
+    const done = vg.nodes[a].status === "done" || (isStruct(vg.nodes[a]) && blockers(flow, a).length === 0);
+    const hot = sel && (a === sel || b === sel);
+    return `<path class="edge${done ? " done" : ""}${hot ? " hot" : ""}${rel && !(rel.has(a) && rel.has(b)) ? " dim" : ""}" d="M${x1},${y1} C${x1 + c},${y1} ${x2 - c},${y2} ${x2},${y2}" marker-end="url(#arr${hot ? "h" : ""})"/>`;
+  }).join("");
+  const gboxes = Object.entries(flow.groups).filter(([gid]) => !collapsed.includes(gid) && !vg.nodes["grp:" + gid]).map(([gid, g]) => {
+    const reps = [...new Set(g.members.map(vg.rep))];
+    if (reps.some(r => r.startsWith("grp:") && flow.groups[r.slice(4)].members.length > g.members.length)) return ""; // inside a collapsed parent
+    const vis = reps.filter(m => pos[m]); if (!vis.length) return "";
+    const inner = Object.entries(flow.groups).filter(([og, o]) => og !== gid && !collapsed.includes(og) && o.members.every(m => g.members.includes(m))).length;
+    const b = bounds(vis.map(m => pos[m])), pad = 14 + inner * 12;
+    return `<div class="gbox${dim(g.members[0])}" style="left:${b.x - pad}px;top:${b.y - pad - 22}px;width:${b.w + pad * 2}px;height:${b.h + pad * 2 + 22}px">
+      <button data-act="group" data-gid="${gid}" data-key="g-${gid}" aria-label="Collapse group ${esc(g.label)}">▾ ${esc(g.label)} · ${g.members.filter(m => !isStruct(flow.nodes[m])).length}</button></div>`;
+  }).join("");
+  const nodes = Object.entries(vg.nodes).map(([id, n]) => {
+    const p = pos[id], st = `left:${p.x}px;top:${p.y}px`;
+    if (isStruct(n)) {
+      const ins = preds(flow, id), doneIn = ins.filter(i => blockers(flow, i).length === 0 && (isStruct(flow.nodes[i]) || flow.nodes[i].status === "done")).length;
+      const label = n.kind === "fork" ? `fork · ${succs(flow, id).length} branches` : `join · ${doneIn} of ${ins.length} in`;
+      return `<button class="struct ${n.kind}${sel === id ? " sel" : ""}${dim(id)}" style="${st}" data-act="select" data-id="${id}" data-key="n-${id}" aria-label="${esc(n.title)}, ${label}"><span aria-hidden="true">${n.kind === "fork" ? succs(flow, id).length : doneIn + "/" + ins.length}</span></button>
+        <div class="slabel${dim(id)}" style="left:${p.x + 18}px;top:${p.y + 40}px">${label}</div>`;
+    }
+    if (n.kind === "group") {
+      const c = {}; n.members.forEach(m => { const mn = flow.nodes[m]; if (!isStruct(mn)) c[mn.status] = (c[mn.status] || 0) + 1; });
+      return `<button class="node k-group${sel === id ? " sel" : ""}${dim(id)}" style="${st};width:${p.w}px;height:${p.h}px" data-act="select" data-id="${id}" data-dbl="group" data-gid="${n.gid}" data-key="n-${id}">
+        <div class="row"><span class="t">▸ ${esc(n.title)} (collapsed)</span></div>
+        <div class="m">${Object.entries(c).map(([k, v]) => `${v} ${STATUS[k].label.toLowerCase()}`).join(" · ")}</div>
+        <div class="m">Double-click, or Expand in the inspector</div></button>`;
+    }
+    return `<button class="node k-${n.kind} s-${n.status}${sel === id ? " sel" : ""}${dim(id)}" style="${st};width:${p.w}px;height:${p.h}px" data-act="select" data-id="${id}" data-key="n-${id}" title="${esc(n.title)}">
+      <div class="row">${pill(n.status)}<span class="m">${esc(n.provider ? PROVIDERS[n.provider] : "")}</span></div>
+      <div class="t">${esc(n.title)}</div>
+      <div class="m">${esc(n.activity || "")}</div></button>`;
+  }).join("");
+  const W = 4000;
+  return `<div class="canvas" id="canvas" tabindex="0" data-key="canvas" aria-label="Flow graph. Arrow keys pan, plus and minus zoom, 0 fits.">
+    <div class="world" id="world">
+      <svg width="${W}" height="${W}" style="left:-${W / 2}px;top:-${W / 2}px" viewBox="-${W / 2} -${W / 2} ${W} ${W}">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7586"/></marker>
+        <marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8ab4ff"/></marker></defs>
+        ${edges}</svg>
+      ${gboxes}${nodes}
+    </div></div>`;
+}
+
+function focusSet(flow) {
+  const f = S.focus[S.flowId]; if (!f) return null;
+  const real = f.startsWith("grp:") ? flow.groups[f.slice(4)].members : [f];
+  return new Set(real.flatMap(r => [r, ...closure(flow, r, "up"), ...closure(flow, r, "down")]));
+}
+function listRows(flow, filter) {
+  const fs = focusSet(flow);
+  return topo(flow).filter(id => !isStruct(flow.nodes[id])).filter(id => !fs || fs.has(id)).filter(id => filter !== "needs" || flow.nodes[id].status === "needs");
+}
+function renderList(flow) {
+  const sel = S.selected[S.flowId];
+  const fs = focusSet(flow);
+  const rows = topo(flow).filter(id => !fs || fs.has(id)).map(id => {
+    const n = flow.nodes[id];
+    if (isStruct(n)) return `<div class="lsep">${esc(n.title)}</div>`;
+    const bl = blockers(flow, id);
+    return `<button class="lrow${sel === id ? " sel" : ""}" data-act="select" data-id="${id}" data-key="l-${id}">
+      <span><span class="t">${esc(n.title)}</span><br><span class="sub">${esc(n.activity || "")}</span></span>
+      <span>${pill(n.status)}</span>
+      <span class="sub">${esc(prov(n) || "—")}</span>
+      <span class="sub">${n.status === "pending" && bl.length ? "Waits on " + bl.map(b => esc(nodeLabel(flow, b))).join(", ") : esc(n.next || "")}</span></button>`;
+  }).join("");
+  return `<div class="list" id="list">${fs ? `<p class="note">Showing the branch of ${esc(nodeLabel(flow, S.focus[S.flowId]))} only. <button class="link" data-act="focus" data-key="l-showall">Show all</button></p>` : ""}<div class="lhead"><span>Step (dependency order)</span><span>Status</span><span>Provider</span><span>Next</span></div>${rows}</div>`;
+}
+
+function renderInspector(flow) {
+  const id = S.selected[S.flowId];
+  if (!id || (!flow.nodes[id] && !id.startsWith("grp:"))) return `<aside class="insp" aria-label="Inspector"><div class="insp-b empty">Select a step to see its brief, session and next action.</div></aside>`;
+  if (id.startsWith("grp:")) {
+    const gid = id.slice(4), g = flow.groups[gid];
+    return `<aside class="insp" aria-label="Inspector"><div class="insp-h"><span class="kind">Group (collapsed)</span><h2>${esc(g.label)}</h2>
+      <div class="actions"><button class="btn primary" data-act="group" data-gid="${gid}" data-key="ins-expand">Expand group</button></div></div>
+      <div class="insp-b"><div class="sect">Members</div><div class="chips">${g.members.filter(m => !isStruct(flow.nodes[m])).map(m => chipFor(flow, m)).join("")}</div></div></aside>`;
+  }
+  const n = flow.nodes[id], ws = WORKSPACES[flow.workspace];
+  if (isStruct(n)) {
+    const ins = preds(flow, id), outs = succs(flow, id);
+    return `<aside class="insp" aria-label="Inspector"><div class="insp-h"><span class="kind">${n.kind === "fork" ? "Fork point" : "Join point"}</span><h2>${esc(n.title)}</h2></div>
+      <div class="insp-b">${n.kind === "join" ? `<p class="note">Rule: every incoming branch must report before the next step starts.</p><div class="sect">Incoming</div><div class="chips">${ins.map(i => isStruct(flow.nodes[i]) ? `<span class="chip">${esc(flow.nodes[i].title)}</span>` : chipFor(flow, i)).join("")}</div>` : `<p class="note">Splits the work into ${outs.length} independent branches with a shared brief.</p><div class="sect">Branches</div><div class="chips">${outs.map(o => isStruct(flow.nodes[o]) ? `<span class="chip">${esc(flow.nodes[o].title)}</span>` : chipFor(flow, o)).join("")}</div>`}</div></aside>`;
+  }
+  const bl = blockers(flow, id), ub = unblocks(flow, id), item = n.inbox && S.data.inbox.find(i => i.id === n.inbox && !i.resolved);
+  const canConv = n.kind !== "delivery" && n.provider !== "adapter";
+  const focusOn = S.focus[S.flowId] === id;
+  const tabs = ["overview", "brief", "evidence", "events"];
+  let body = "";
+  if (S.tab === "overview") {
+    body = `${item ? `<div class="sect">Question for you</div><div class="qbox">${esc(item.question)}<div class="note" style="margin-top:4px">${esc(item.context)}</div></div>` : ""}
+      ${n.wait ? `<div class="sect">Wait</div><dl class="kv">
+        <dt>Condition</dt><dd>${esc(n.wait.condition)}</dd><dt>Held by</dt><dd>${esc(n.wait.holder)}</dd>
+        <dt>Queue position</dt><dd>${n.wait.queue ?? "Not reported by the lock service"}</dd>
+        <dt>Last check</dt><dd>${fmtT(n.wait.lastCheck)} · lock still taken</dd><dt>Next check</dt><dd>${fmtT(n.wait.nextCheck)} (every ${n.wait.every})</dd>
+        <dt>Waiting since</dt><dd>${fmtT(n.wait.since)} (${NOW - n.wait.since} min)</dd><dt>Model</dt><dd>None active. ${esc(n.wait.policy)}</dd></dl>` : ""}
+      <div class="sect">Now</div><dl class="kv">
+      <dt>Activity</dt><dd>${esc(n.activity || "—")}</dd><dt>Last change</dt><dd>${fmtT(n.lastChange)} · ${ago(n.lastChange)}</dd>
+      <dt>Next</dt><dd>${esc(n.next || "—")}</dd>
+      <dt>Model slot</dt><dd>${n.holdsSlot ? "Holding 1 of " + S.data.capacity.max : n.status === "queued" ? "Waiting for a free slot" : "Not holding a slot"}</dd></dl>
+      ${bl.length ? `<div class="sect">Waits on</div><div class="chips">${bl.map(b => chipFor(flow, b)).join("")}</div>` : ""}
+      ${ub.length ? `<div class="sect">Unblocks</div><div class="chips">${ub.map(b => chipFor(flow, b)).join("")}</div>` : ""}
+      <div class="sect">Seat</div><dl class="kv">
+      <dt>Workspace</dt><dd>${wsTag(flow.workspace)} <span class="note">${esc(ws.project)}</span></dd>
+      <dt>Role</dt><dd>${esc(n.role || "—")}</dd><dt>Provider</dt><dd>${esc(prov(n) || "—")}</dd>
+      <dt>Agent</dt><dd class="mono">${esc(n.agentId || "not launched")}</dd><dt>Attempt</dt><dd>${n.attempt ?? "—"}</dd></dl>`;
+  } else if (S.tab === "brief") {
+    body = n.kind === "task" ? `<dl class="kv"><dt>Goal</dt><dd>${esc(n.title.split(" · ").slice(1).join(" · ") || n.title)}</dd><dt>Inputs</dt><dd>Shared founder constraints r2 · plan r2</dd><dt>Output</dt><dd>Sourced report, findings with limitations</dd><dt>Done when</dt><dd>Report exists and every finding cites a source. An explicit lack of evidence is a valid result.</dd><dt>Reports to</dt><dd>${esc(flow.origin.name)} via synthesis</dd></dl><p class="note">Brief editing arrives in Prototype B.</p>` : `<p class="note">No brief for this step.</p>`;
+  } else if (S.tab === "evidence") {
+    body = n.status === "done" ? `<p>${esc(n.activity)}</p><p class="note">Evidence diff and merge arrive in Prototype B.</p>` : `<p class="note">No evidence yet. Partial notes appear here as the seat reports.</p>`;
+  } else {
+    const tr = S.data.transcripts[`${S.flowId}/${id}`] || [];
+    body = tr.length ? tr.map(m => `<div class="ev"><time>${fmtT(m.t)}</time><span>${m.who === "q" ? "Asked: " : m.who === "you" ? "You: " : ""}${esc(m.text)}</span></div>`).join("") : `<p class="note">No events yet.</p>`;
+  }
+  return `<aside class="insp" aria-label="Inspector">
+    <div class="insp-h"><span class="kind">${n.kind === "origin" ? "Origin conversation" : n.kind === "delivery" ? "Delivery" : "Step"} · ${esc(flow.title)}</span>
+      <h2>${esc(n.title)}</h2><div>${pill(n.status)}</div>
+      <div class="actions">
+        ${item ? `<button class="btn primary" data-act="conv" data-flow="${S.flowId}" data-id="${id}" data-key="ins-answer">Answer question</button>`
+               : `<button class="btn${canConv ? " primary" : ""}" data-act="conv" data-flow="${S.flowId}" data-id="${id}" data-key="ins-conv" ${canConv ? "" : `disabled title="${n.provider === "adapter" ? "Adapter step: no conversation, see Events" : "Not started yet"}"`}>Open conversation</button>`}
+        <button class="btn" data-act="focus" data-id="${id}" data-key="ins-focus" aria-pressed="${focusOn}">${focusOn ? "Show all" : "Focus branch"}</button>
+      </div>
+      ${canConv ? "" : `<span class="note">${n.provider === "adapter" ? "Adapter step: no model conversation. See Events." : "Not started: no conversation yet."}</span>`}
+    </div>
+    <div class="tabs" role="tablist">${tabs.map(t => `<button role="tab" aria-selected="${S.tab === t}" data-act="tab" data-tab="${t}" data-key="tab-${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>
+    <div class="insp-b">${body}</div></aside>`;
+}
+
+function renderPopover() {
+  const d = S.data;
+  if (S.popover === "inbox") {
+    const items = openInbox(d);
+    return `<div class="pop" id="pop" role="dialog" aria-label="Inbox" style="right:12px;top:${popTop()}px">
+      <h3>Inbox · ${items.length} need${items.length === 1 ? "s" : ""} you <button class="link" data-act="close-pop" data-key="pop-close">Close</button></h3>
+      ${items.length ? items.map(i => { const f = d.flows[i.flow], n = f.nodes[i.node]; return `<div class="inb">
+        <div class="route">${wsTag(f.workspace)} › <b>${esc(f.title)}</b> › <b>${esc(i.node)}</b> · attempt ${i.attempt} · ${esc(PROVIDERS[n.provider])} <span class="mono">${esc(n.agentId)}</span></div>
+        <div><b>${esc(i.type)}:</b> ${esc(i.question)}</div>
+        <div class="note">Asked ${fmtT(i.asked)} (${ago(i.asked)}) · Unblocks ${esc(i.unblocks)}</div>
+        <div class="actions"><button class="btn primary" data-act="conv" data-flow="${i.flow}" data-id="${i.node}" data-key="inb-open-${i.id}">Open question</button>
+        <button class="btn" data-act="goto" data-flow="${i.flow}" data-id="${i.node}" data-key="inb-goto-${i.id}">Show in graph</button></div></div>`; }).join("")
+      : `<div class="empty">Nothing needs you.<br>${activeTurns(d).length} model turns running. The next scheduled check is at 14:22.</div>`}</div>`;
+  }
+  if (S.popover === "capacity") {
+    const act = activeTurns(d), q = queuedTurns(d);
+    const line = ({ fid, nid }) => { const f = d.flows[fid], n = f.nodes[nid]; return `<div class="inb"><div class="route">${wsTag(f.workspace)} › <b>${esc(f.title)}</b></div><div>${pill(n.status)} <b>${esc(nodeLabel(f, nid))}</b> · ${esc(prov(n))}</div></div>`; };
+    const waits = Object.entries(d.flows).flatMap(([fid, f]) => Object.entries(f.nodes).filter(([, n]) => n.status === "waiting").map(([nid, n]) => ({ fid, nid, n })));
+    return `<div class="pop" id="pop" role="dialog" aria-label="Model capacity" style="right:110px;top:${popTop()}px">
+      <h3>Models · ${act.length} of ${d.capacity.max} slots in use <button class="link" data-act="close-pop" data-key="pop-close">Close</button></h3>
+      ${act.map(line).join("") || `<div class="empty">No model is running.</div>`}
+      ${q.length ? `<h3>Queued for a slot</h3>${q.map(line).join("")}` : ""}
+      ${waits.length ? `<h3>External waits (no model slot)</h3>${waits.map(({ fid, n }) => `<div class="inb"><div class="route">${wsTag(d.flows[fid].workspace)} › <b>${esc(d.flows[fid].title)}</b></div><div>${pill("waiting")} ${esc(n.wait.condition)} · next check ${fmtT(n.wait.nextCheck)}</div></div>`).join("")}` : ""}</div>`;
+  }
+  return "";
+}
+function popTop() { const t = document.querySelector(".top"); return t ? t.getBoundingClientRect().bottom + 6 : 90; }
+
+function renderConv() {
+  if (!S.conv) return "";
+  const { flowId, nodeId } = S.conv, f = S.data.flows[flowId], isO = nodeId === "origin", n = f.nodes[nodeId], key = `${flowId}/${nodeId}`;
+  const tr = S.data.transcripts[key] || [{ who: "sys", t: n.lastChange, text: "Simulated session. No earlier messages in this fixture." }];
+  const item = n.inbox && S.data.inbox.find(i => i.id === n.inbox && !i.resolved);
+  const who = isO ? `${f.origin.name} · ${PROVIDERS[f.origin.provider]} ${f.origin.model}` : `${nodeLabel(f, nodeId)} · attempt ${n.attempt} · ${prov(n)}`;
+  const agent = isO ? f.origin.agentId : n.agentId;
+  const rt = S.conv.returnTo, rf = S.data.flows[rt.flowId];
+  const verb = isO ? "Message" : item ? "Answer" : n.status === "running" ? "Follow-up (queued until its turn ends)" : "Follow-up";
+  return `<div class="scrim" data-act="scrim"><div class="conv" role="dialog" aria-modal="true" aria-labelledby="convt">
+    <div class="conv-h"><div class="top2"><b id="convt">${esc(isO ? f.origin.name : n.title)} <span class="note">· simulated conversation</span></b>
+      <button class="btn" data-act="close-conv" data-key="conv-close">← Back to ${esc(rf.title.split(" · ")[0])}${rt.selected ? " · " + esc(nodeLabel(rf, rt.selected)) : ""}</button></div>
+      <div class="route">${wsTag(f.workspace)} › <b>${esc(f.title)}</b> › <b>${esc(who)}</b> · <span class="mono">${esc(agent)}</span></div></div>
+    <div class="conv-b" id="convb">${tr.map(m => m.who === "sys" ? `<div class="msg sys">${esc(m.text)}</div>` :
+      `<div class="msg ${m.who === "you" ? "me" : m.who === "q" ? "q" : ""}"><div class="who">${m.who === "you" ? "You" : esc(isO ? f.origin.name : nodeLabel(f, nodeId))}${m.who === "q" ? " · question for you" : ""} · ${fmtT(m.t)}</div>${esc(m.text)}</div>`).join("")}</div>
+    <div class="conv-f">
+      <div class="to">${verb} goes to <b>${esc(isO ? f.origin.name : nodeLabel(f, nodeId) + " · attempt " + n.attempt)}</b> in ${wsTag(f.workspace)} <b>${esc(f.title)}</b> only.</div>
+      <div class="compose"><label class="sr" for="convin">${verb}</label>
+        <textarea id="convin" data-key="conv-in" data-draft="${key}" placeholder="${item ? "e.g. Count them separately, as low-price demand" : "Write a message"}">${esc(S.drafts[key] || "")}</textarea>
+        <button class="btn primary" data-act="send" data-key="conv-send" ${S.drafts[key]?.trim() ? "" : 'disabled title="Write a message first"'}>Send</button></div>
+      <span class="note">Esc or Back returns you to where you were, unchanged.</span>
+    </div></div></div>`;
+}
+
+function renderNarrow(flow) {
+  const filt = S.narrow.filter, ids = listRows(flow, filt), needsN = listRows(flow, "needs").length;
+  const cards = ids.map(id => { const n = flow.nodes[id], bl = blockers(flow, id); return `<button class="ncard" data-act="nopen" data-id="${id}" data-key="nc-${id}">
+    <span>${pill(n.status)}</span><span class="t">${esc(n.title)}</span>
+    <span class="sub">${esc(n.status === "pending" && bl.length ? "Waits on " + bl.map(b => nodeLabel(flow, b)).join(", ") : n.activity || "")}</span>
+    <span class="sub">${esc(prov(n))}</span></button>`; }).join("") || `<div class="empty">Nothing in this flow needs you.</div>`;
+  return `<div class="flowhead"><div class="flowtitle"><h1>${esc(flow.title)}</h1><span>${wsTag(flow.workspace)} ${esc(flowSummary(flow))}</span></div>${whyBanner(flow)}</div>
+    <div class="ncards" id="ncards"><div class="nfilter" role="group" aria-label="Filter">
+      <button class="tb" aria-pressed="${filt === "all"}" data-act="nfilter" data-f="all" data-key="nf-all">All steps</button>
+      <button class="tb" aria-pressed="${filt === "needs"}" data-act="nfilter" data-f="needs" data-key="nf-needs">Needs you (${needsN})</button>${S.focus[S.flowId] ? `<button class="tb" aria-pressed="true" data-act="focus" data-key="nf-focus">Branch of ${esc(nodeLabel(flow, S.focus[S.flowId]))} ✕</button>` : ""}</div>${cards}</div>
+    ${S.narrow.detail ? `<div class="ndetail" role="dialog" aria-label="Step detail"><div class="nback"><button class="btn" data-act="nback" data-key="nback">← Back to list</button></div>${renderInspector(flow)}</div>` : ""}`;
+}
+
+function render() {
+  const app = document.getElementById("app");
+  const focusKey = document.activeElement?.dataset?.key;
+  const flow = S.data.flows[S.flowId], narrow = isNarrow();
+  const listScroll = document.getElementById("list")?.scrollTop;
+  const vp = S.viewports[S.flowId], zoomPct = vp ? Math.round(vp.scale * 100) : 100;
+  const sel = S.selected[S.flowId];
+  const selGroups = sel && !sel.startsWith("grp:") && flow.nodes[sel] ? groupsOf(flow, sel).sort((a, b) => flow.groups[a].members.length - flow.groups[b].members.length) : [];
+  const grpTarget = sel?.startsWith("grp:") ? sel.slice(4) : selGroups[0];
+  const focusOn = !!S.focus[S.flowId];
+  document.body.classList.toggle("narrow", narrow);
+  app.innerHTML = `
+    <div class="demo" role="region" aria-label="Simulation controls"><b>SIMULATION</b><span>Demo controls · not product UI · all data and agents are fake · clock fixed at ${fmtT(NOW)}</span>
+      <label>Scenario <select data-key="scenario" id="scenario"><option value="default"${S.scenario === "default" ? " selected" : ""}>Default</option><option value="empty"${S.scenario === "empty" ? " selected" : ""}>Empty inbox</option></select></label>
+      <button data-act="reset" data-key="reset">Reset demo</button></div>
+    ${renderTop()}
+    <div class="main">${narrow ? `<div class="center">${renderNarrow(flow)}</div>` : `
+      <section class="center" aria-label="Flow">
+        <div class="flowhead">
+          <div class="flowtitle"><h1>${esc(flow.title)}</h1><span>${wsTag(flow.workspace)} started ${fmtT(flow.started)} · ${esc(flowSummary(flow))}</span></div>
+          ${whyBanner(flow)}
+          <div class="toolbar" role="toolbar" aria-label="View controls">
+            <div class="seg" role="group" aria-label="View"><button aria-pressed="${S.view === "graph"}" data-act="view" data-view="graph" data-key="v-graph">Graph</button><button aria-pressed="${S.view === "list"}" data-act="view" data-view="list" data-key="v-list">List</button></div>
+            ${S.view === "graph" ? `<button class="tb" data-act="fit" data-key="fit">Fit</button>
+            <button class="tb" data-act="zoom" data-f="0.8" data-key="zout" aria-label="Zoom out">−</button><span class="zoomv" aria-live="polite">${zoomPct}%</span><button class="tb" data-act="zoom" data-f="1.25" data-key="zin" aria-label="Zoom in">+</button>
+            <button class="tb" data-act="focus" data-id="${sel || ""}" data-key="tb-focus" aria-pressed="${focusOn}" ${sel || focusOn ? "" : 'disabled title="Select a step first"'}>${focusOn ? "Show all" : "Focus branch"}</button>
+            <button class="tb" data-act="group" data-gid="${grpTarget || ""}" data-key="tb-group" ${grpTarget ? "" : `disabled title="${sel ? "The selected step is in no group" : "Select a step inside a group"}"`}>${grpTarget ? (sel?.startsWith("grp:") ? "Expand" : "Collapse") + " group · " + esc(flow.groups[grpTarget].label) : "Collapse group"}</button>
+            <span class="hint">${!sel && !focusOn ? "Select a step to focus its branch · " : ""}${grpTarget ? "" : sel ? "This step is in no group · " : ""}Drag or scroll to pan · pinch or ⌘-scroll to zoom</span>` : `<span class="hint">Same steps as the graph, in dependency order.</span>`}
+          </div>
+        </div>
+        ${S.view === "graph" ? renderGraph(flow) : renderList(flow)}
+      </section>
+      ${renderInspector(flow)}`}
+    </div>
+    ${renderPopover()}${renderConv()}
+    ${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ""}`;
+  if (!narrow && S.view === "graph") {
+    if (!S.viewports[S.flowId]) { requestAnimationFrame(() => doFit(true)); }
+    else applyTransform();
+  }
+  if (listScroll != null && document.getElementById("list")) document.getElementById("list").scrollTop = listScroll;
+  if (narrow && !S.narrow.detail && document.getElementById("ncards") && render.restoreNarrow) { document.getElementById("ncards").scrollTop = S.narrow.scroll; render.restoreNarrow = false; }
+  const want = render.focusNext || focusKey; render.focusNext = null;
+  if (want) { const el = app.querySelector(`[data-key="${CSS.escape(want)}"]`); if (el) el.focus({ preventScroll: true }); }
+  if (S.conv) { const b = document.getElementById("convb"); b.scrollTop = b.scrollHeight; if (!app.querySelector(".conv").contains(document.activeElement)) document.getElementById("convin").focus(); }
+}
+
+/* ============================== CANVAS INPUT ============================== */
+function currentRects() {
+  const flow = S.data.flows[S.flowId], vg = visibleGraph(flow, S.collapsed[S.flowId] || []), pos = layout(vg, flow);
+  const f = S.focus[S.flowId];
+  if (f && vg.nodes[f]) {
+    const realId = f.startsWith("grp:") ? flow.groups[f.slice(4)].members[0] : f;
+    const rel = new Set([f, ...[...closure(flow, realId, "up"), ...closure(flow, realId, "down")].map(vg.rep)]);
+    return [...rel].filter(id => pos[id]).map(id => pos[id]);
+  }
+  return Object.values(pos);
+}
+// First open keeps text readable: below 80% it centres on the selected or most urgent step instead. Fit shows everything.
+function doFit(initial) {
+  const c = document.getElementById("canvas"); if (!c) return;
+  let vp = fitViewport(currentRects(), c.clientWidth, c.clientHeight);
+  if (initial && vp.scale < 0.8) {
+    const flow = S.data.flows[S.flowId], vg = visibleGraph(flow, S.collapsed[S.flowId] || []), pos = layout(vg, flow);
+    const order = ["needs", "running", "waiting", "queued"];
+    const id = S.selected[S.flowId] || order.map(st => topo(flow).find(i => flow.nodes[i].status === st)).find(Boolean);
+    const r = pos[vg.rep(id)] || Object.values(pos)[0], scale = 0.8, left = 40 - bounds(Object.values(pos)).x * scale;
+    const tx = (r.x + r.w) * scale + left < c.clientWidth - 40 ? left : c.clientWidth / 2 - (r.x + r.w / 2) * scale; // start of the flow, unless that hides the step
+    vp = { scale, tx, ty: c.clientHeight / 2 - (r.y + r.h / 2) * scale };
+  }
+  dispatch({ type: "VIEWPORT", flowId: S.flowId, vp });
+}
+function applyTransform() {
+  const w = document.getElementById("world"), vp = S.viewports[S.flowId]; if (!w || !vp) return;
+  w.style.transform = `translate(${vp.tx}px,${vp.ty}px) scale(${vp.scale})`;
+}
+function zoomAt(f, cx, cy) {
+  const vp = S.viewports[S.flowId]; if (!vp) return;
+  const scale = Math.max(0.25, Math.min(2.5, vp.scale * f)), k = scale / vp.scale;
+  dispatch({ type: "VIEWPORT", flowId: S.flowId, vp: { scale, tx: cx - (cx - vp.tx) * k, ty: cy - (cy - vp.ty) * k } });
+}
+function pan(dx, dy) { const vp = S.viewports[S.flowId]; if (vp) dispatch({ type: "VIEWPORT", flowId: S.flowId, vp: { ...vp, tx: vp.tx + dx, ty: vp.ty + dy } }); }
+
+let drag = null;
+document.addEventListener("pointerdown", e => {
+  const c = e.target.closest("#canvas"); if (!c || e.target.closest("button")) return;
+  const vp = S.viewports[S.flowId]; drag = { x: e.clientX, y: e.clientY, vp, moved: false }; c.classList.add("dragging"); c.setPointerCapture(e.pointerId);
+});
+document.addEventListener("pointermove", e => {
+  if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+  S = { ...S, viewports: { ...S.viewports, [S.flowId]: { ...drag.vp, tx: drag.vp.tx + dx, ty: drag.vp.ty + dy } } }; applyTransform();
+});
+document.addEventListener("pointerup", () => { if (!drag) return; drag = null; document.getElementById("canvas")?.classList.remove("dragging"); render(); });
+document.addEventListener("wheel", e => {
+  const c = e.target.closest("#canvas"); if (!c) return; e.preventDefault();
+  const r = c.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey) zoomAt(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - r.left, e.clientY - r.top);
+  else pan(-e.deltaX, -e.deltaY);
+}, { passive: false });
+
+/* ============================== EVENTS ============================== */
+let lastClick = { id: null, t: 0 };
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (S.popover && !e.target.closest("#pop") && !(el && el.dataset.act === "pop")) { dispatch({ type: "CLOSE_POPOVER" }); if (!el) return; }
+  if (!el) return;
+  const a = el.dataset.act, id = el.dataset.id;
+  if (a === "scrim") { if (e.target === el) closeConv(); return; }
+  if (a === "select") {
+    const now = performance.now();
+    if (el.dataset.dbl === "group" && lastClick.id === id && now - lastClick.t < 600) { dispatch({ type: "TOGGLE_GROUP", gid: el.dataset.gid }); lastClick = { id: null, t: 0 }; return; }
+    lastClick = { id, t: now };
+    if (id.startsWith("grp:") || S.data.flows[S.flowId].nodes[id]) dispatch({ type: "SELECT", id });
+    return;
+  }
+  ({
+    "view": () => dispatch({ type: "SET_VIEW", view: el.dataset.view }),
+    "tab": () => dispatch({ type: "SET_TAB", tab: el.dataset.tab }),
+    "fit": doFit,
+    "zoom": () => { const c = document.getElementById("canvas"); zoomAt(+el.dataset.f, c.clientWidth / 2, c.clientHeight / 2); },
+    "focus": () => { dispatch({ type: "FOCUS", id: S.focus[S.flowId] ? null : id }); if (document.getElementById("canvas")) requestAnimationFrame(() => doFit()); },
+    "group": () => dispatch({ type: "TOGGLE_GROUP", gid: el.dataset.gid }),
+    "pop": () => dispatch({ type: "POPOVER", name: el.dataset.name }),
+    "close-pop": () => { render.focusNext = "inbox"; dispatch({ type: "CLOSE_POPOVER" }); },
+    "conv": () => { const fk = el.closest("#pop") ? "inbox" : el.dataset.key; dispatch({ type: "OPEN_CONV", flowId: el.dataset.flow, nodeId: id, focusKey: fk }); },
+    "open-origin": () => dispatch({ type: "OPEN_CONV", flowId: S.flowId, nodeId: "origin", focusKey: "origin" }),
+    "close-conv": closeConv,
+    "goto": () => { dispatch({ type: "CLOSE_POPOVER" }); dispatch({ type: "SELECT", flowId: el.dataset.flow, id }); if (isNarrow()) dispatch({ type: "NARROW_OPEN", id, scroll: 0 }); },
+    "send": sendDraft,
+    "reset": () => dispatch({ type: "RESET" }),
+    "nfilter": () => dispatch({ type: "NARROW_FILTER", filter: el.dataset.f }),
+    "nopen": () => dispatch({ type: "NARROW_OPEN", id, scroll: document.getElementById("ncards").scrollTop }),
+    "nback": () => { render.restoreNarrow = true; render.focusNext = "nc-" + S.narrow.detail; dispatch({ type: "NARROW_BACK" }); },
+  }[a] || (() => {}))();
+});
+function closeConv() { render.focusNext = S.conv.returnTo.focusKey; dispatch({ type: "CLOSE_CONV" }); }
+function sendDraft() { const t = (S.drafts[`${S.conv.flowId}/${S.conv.nodeId}`] || "").trim(); if (t) dispatch({ type: "SEND", flowId: S.conv.flowId, nodeId: S.conv.nodeId, text: t }); }
+document.addEventListener("input", e => {
+  if (e.target.dataset.draft) {
+    S = reduce(S, { type: "DRAFT", key: e.target.dataset.draft, text: e.target.value });
+    const b = document.querySelector('[data-act="send"]'); if (b) { b.disabled = !e.target.value.trim(); b.title = b.disabled ? "Write a message first" : ""; }
+  }
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "flowsel") dispatch({ type: "SET_FLOW", id: e.target.value });
+  if (e.target.id === "scenario") dispatch({ type: "RESET", scenario: e.target.value });
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { if (S.conv) return closeConv(); if (S.popover) { render.focusNext = S.popover === "inbox" ? "inbox" : "cap"; return dispatch({ type: "CLOSE_POPOVER" }); } if (S.narrow.detail) { render.restoreNarrow = true; render.focusNext = "nc-" + S.narrow.detail; return dispatch({ type: "NARROW_BACK" }); } }
+  if (S.conv && e.key === "Enter" && (e.metaKey || e.ctrlKey)) return sendDraft();
+  if (S.conv && e.key === "Tab") { // keep focus inside the dialog
+    const f = [...document.querySelectorAll(".conv button:not(:disabled), .conv textarea")]; const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+  }
+  if (e.target.id === "canvas") {
+    const m = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
+    if (m) { e.preventDefault(); pan(...m); }
+    const c = e.target;
+    if (e.key === "+" || e.key === "=") zoomAt(1.2, c.clientWidth / 2, c.clientHeight / 2);
+    if (e.key === "-") zoomAt(1 / 1.2, c.clientWidth / 2, c.clientHeight / 2);
+    if (e.key === "0") doFit();
+  }
+});
+let wasNarrow = isNarrow();
+window.addEventListener("resize", () => { if (isNarrow() !== wasNarrow) { wasNarrow = isNarrow(); render(); } });
+render();
+</script>
+</body>
+</html>

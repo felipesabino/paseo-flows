@@ -1,0 +1,47 @@
+[
+ {
+  "name": "L0. analyst runs Claude Haiku, buyer runs the smallest Codex model",
+  "status": "passed",
+  "message": "{\"analyst\":[\"claude\",\"claude-haiku-5-5\"],\"buyer\":[\"codex\",\"gpt-6-luna\"]}"
+ },
+ {
+  "name": "L1. /flow in the origin chat; the origin proposes a plan",
+  "status": "passed",
+  "message": "Draft plan from 05654ff2-7863-4fcc-9ade-b5c39665ca12 · nothing runs until you press Launch Summarize facts.txt in two halves: B1 summarizes lines 1-2, B2 summarizes lines 3-4, then join combines them into one summary. Read only facts.txt. Done when: B1 and B2 each report a summary of their two lines"
+ },
+ {
+  "name": "L2. Preview: B1 on analyst, B2 on buyer, one wait-file script wait with path, sha256 and content; launch",
+  "status": "passed",
+  "message": "seats B1,B2 (proposed B1,B2); wait-file sha256 392bcdfb9d77c1d7b4107331d19972d8549fb0a26191aff9efc6e70db008592a"
+ },
+ {
+  "name": "L2b. B1: allow the flow_report permission in the Flows Inbox",
+  "status": "passed",
+  "message": "flow-27bd402a › B1 · agent 37335436-e181-4570-91a5-33a3e4327892 · permission Waiting for permission: mcp__paseo__flow_report · {\"status\":\"done\",\"summary\":\"B1 read only lines 1-2 of /private/tmp/flows-"
+ },
+ {
+  "name": "L2b. B2: allow the flow_report permission in the Flows Inbox",
+  "status": "passed",
+  "message": "flow-27bd402a › B2 · agent b68c5670-7582-4164-96c3-66550a28fb55 · permission Waiting for permission: paseo.flow_report · MCP approval: paseo The session is paused on this tool call. You can also answe"
+ },
+ {
+  "name": "L3. Wait shows not yet; Check now",
+  "status": "passed",
+  "message": "Script wait-file .paseo/flows/scripts/wait-file · sha256 392bcdfb9d77c1d7… Last output: waiting: no ready file yet Last exit: 75 · 2 checks · next check at 22:24 Exit 0 is done, 75 is not yet, anything else fails the step. Checks use no model slot. Check now"
+ },
+ {
+  "name": "L3. Wait shows done; Check now",
+  "status": "passed",
+  "message": "Adapter step · flow-27bd402a W1 · Wait for wait-file Done Exit 0 · ready file found Script wait-file .paseo/flows/scripts/wait-file · sha256 392bcdfb9d77c1d7… This wait has ended."
+ },
+ {
+  "name": "L4. Review merge and Send: one delivery to the origin",
+  "status": "passed",
+  "message": "Delivered to the origin chat. Receipt: 335f8089-a1da-42e0-ad61-94349f06589c"
+ },
+ {
+  "name": "L5. Fork B1 (Haiku) after the toolPolicy fix: the new seat reports with no permission prompt",
+  "status": "passed",
+  "message": "Seat · flow-27bd402a B1a · Read only lines 1-2 of facts.txt and summarize them. Do not read other files. Done Forked from B1. The fork edge is history: it never blocks scheduling. Usage: 8 input · 159809 cache read · 905 output tokens over 1 turn · $0.018 equivalent · not a charge on a plan account Profile analyst v3 · claude claude-haiku-5-5 · research · webAndOwnReports Follow up Fork Show conve"
+ }
+]

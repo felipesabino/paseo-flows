@@ -1,0 +1,37 @@
+{
+ "flowId": "flow-ec96c33d",
+ "results": [
+  {
+   "name": "R1. Page 1 launches a research flow; B1 and B2 run",
+   "status": "passed"
+  },
+  {
+   "name": "R2. Page 1 goes stale: offline, then the proxy is killed; its Pause click is kept as pending, not sent",
+   "status": "passed"
+  },
+  {
+   "name": "R3. The proxy restarts; page 2 reports B1 done while page 1 is still stale",
+   "status": "passed"
+  },
+  {
+   "name": "R4. Page 1 reconnects without a reload, catches up (B1 Done) and its pending Pause is sent",
+   "status": "passed"
+  },
+  {
+   "name": "R5. No duplicate action: one pause, one B1 report, every user action key once",
+   "status": "passed"
+  },
+  {
+   "name": "R6. Page 1 acts after reconnecting: Resume applies once",
+   "status": "passed"
+  },
+  {
+   "name": "R7. No page errors",
+   "status": "passed"
+  },
+  {
+   "name": "R8. Clean up: the test flow is cancelled",
+   "status": "passed"
+  }
+ ]
+}

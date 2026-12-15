@@ -155,3 +155,13 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# macOS and local data
+.DS_Store
+*.db
+*.db-shm
+*.db-wal
+node_modules/
+
+# Screenshots show the private Paseo sidebar; kept local only
+prototypes/screenshots/*.png

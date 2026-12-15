@@ -1,0 +1,133 @@
+// Scheduling: settle blocked steps in topological order, then fill free model slots.
+import type { Attempt, Command, Flow, Node } from "../../shared/domain";
+import { holdsSlot, TERMINAL } from "../../shared/domain";
+import { lastAgent, openAction, setStatus } from "./nodes";
+import { gateOptions } from "./gates";
+import { blinded, hideModel, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf } from "../../shared/templates";
+import { dueChecks, startWait } from "./waits";
+import { refreshGates, releaseHold } from "./stops";
+
+export function needsMet(f: Flow, n: Node): "met" | "blocked" | "dead" {
+  let met = true;
+  for (const d of n.spec.needs) {
+    const p = f.nodes[d];
+    if (p.status === "done") continue;
+    if (TERMINAL.includes(p.status) && !p.spec.required) continue;
+    if (TERMINAL.includes(p.status)) return "dead";
+    met = false;
+  }
+  return met ? "met" : "blocked";
+}
+
+export function schedule(f: Flow, now: number, out: Command[]) {
+  if (f.state === "cancelled") return;
+  // One pass in topological order: a join settles before its successors are visited.
+  for (const id of f.order) {
+    const n = f.nodes[id];
+    if (n.status !== "blocked") continue;
+    const m = needsMet(f, n);
+    if (m === "dead") { n.reason = `A required step before ${id} failed. Choose a labeled partial merge or retry it.`; continue; }
+    if (m === "blocked") continue;
+    const hold = releaseHold(f, id);
+    if (n.spec.kind === "join") setStatus(n, "done");
+    else if (n.spec.kind === "gate") {
+      openAction(f, id, "", n.spec.task, gateOptions(f, n), false);
+      setStatus(n, "needs_input", hold ?? "Your authorization is required.");
+    } else if (hold) n.reason = hold; // a step after a gate does not start while the release is blocked
+    else if (n.spec.kind === "adapter") startWait(f, id, n.spec.task, now);
+    else setStatus(n, "ready");
+  }
+  if (f.state === "running") dispatch(f, out);
+  dueChecks(f, now, out); // a new wait is checked at once, not at the next tick
+  refreshGates(f);
+  if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) { f.state = "done"; cleanup(f, out); }
+}
+
+/** When a flow ends, archive its seat copies (committed work stays on their branches). A done flow with a failed step keeps
+ *  them for inspection. The key counts attempts, so a flow reopened by a follow-up or fork gets a new cleanup when it ends. */
+export function cleanup(f: Flow, out: Command[]) {
+  const copies = Object.values(f.attempts).some((a) => a.via === "launch" && ISOLATED_ACCESS.includes(f.profiles[a.profile]?.access ?? ""));
+  if (!copies || (f.state === "done" && Object.values(f.nodes).some((n) => n.status === "failed"))) return;
+  out.push({ kind: "cleanup", opKey: `${f.id}:cleanup:${Object.keys(f.attempts).length}`, flowId: f.id });
+}
+
+export function dispatch(f: Flow, out: Command[]) {
+  let free = f.plan.maxActive - Object.values(f.nodes).filter((n) => holdsSlot(f, n)).length;
+  for (const id of f.order) {
+    if (free <= 0) break;
+    const n = f.nodes[id];
+    if (n.status !== "ready" || n.spec.kind !== "seat") continue;
+    const hold = releaseHold(f, id);
+    if (hold) { n.reason = hold; continue; }
+    const agentId = lastAgent(f, n);
+    if (n.pendingSend && agentId) {
+      // A follow-up or an answer is another attempt on the same session.
+      const a = newAttempt(f, id, "send", n.pendingSend.opKey, { agentId, text: n.pendingSend.text });
+      out.push({ kind: "send", opKey: a.opKey, flowId: f.id, attemptId: a.id, agentId, text: n.pendingSend.text });
+      n.pendingSend = undefined;
+      setStatus(n, "running");
+      free -= 1;
+      continue;
+    }
+    if (f.budget.launchesUsed >= f.budget.launches) { n.reason = `Launch budget used (${f.budget.launches}).`; continue; }
+    const profile = Object.values(f.profiles).find((p) => p.id === n.spec.profile)!;
+    const a = newAttempt(f, id, "launch", `${f.id}:${id}#${n.attempts.length + 1}:launch`, {});
+    f.budget.launchesUsed += 1;
+    setStatus(n, "launching");
+    // An isolated seat runs in its own copy; the adapter must create it or refuse the launch.
+    const picked = n.spec.needs.map((d) => f.nodes[d].selected).find(Boolean);
+    const from = picked && f.nodes[picked].attempts.filter((x) => f.attempts[x].via === "launch").at(-1);
+    const isolation = ISOLATED_ACCESS.includes(profile.access) ? { isolation: { access: profile.access, key: `${f.id}/${a.id}`, ...(from ? { from: `${f.id}/${from}` } : {}) } } : {};
+    // A seat judging blind candidates gets their diffs from Flows, never their commits (issue 30).
+    const blindDiffs = n.spec.needs.filter((d) => blinded(f, d) && f.nodes[d].artifact).flatMap((d) => {
+      const at = f.nodes[d].attempts.filter((x) => f.attempts[x].via === "launch").at(-1);
+      return at && ISOLATED_ACCESS.includes(f.profiles[f.attempts[at].profile]?.access ?? "") ? [{ label: d, key: `${f.id}/${at}` }] : [];
+    });
+    out.push({ kind: "launch", opKey: a.opKey, flowId: f.id, attemptId: a.id, profile, brief: briefFor(f, id), metadata: { "flow.id": f.id, "flow.attempt": a.id, "flow.op": a.opKey }, ...isolation, ...(blindDiffs.length ? { blindDiffs } : {}) });
+    free -= 1;
+  }
+}
+
+export function newAttempt(f: Flow, nodeId: string, via: Attempt["via"], opKey: string, extra: Partial<Attempt>): Attempt {
+  const n = f.nodes[nodeId];
+  const k = n.attempts.length + 1;
+  const profile = Object.values(f.profiles).find((p) => p.id === n.spec.profile)!;
+  const a: Attempt = { id: `${nodeId}#${k}`, nodeId, n: k, profile: `${profile.id}@v${profile.v}`, via, opKey, ...extra };
+  f.attempts[a.id] = a;
+  n.attempts.push(a.id);
+  return a;
+}
+
+/** A git object name (7-40 hex, at least one letter), as a candidate names its commit. */
+const COMMIT = /\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g;
+
+export function briefFor(f: Flow, id: string) {
+  const n = f.nodes[id];
+  const from = [...n.spec.needs, ...(n.spec.forkOf ? [n.spec.forkOf] : [])];
+  const role = roleOf(f.plan, n.spec);
+  if (role) return roleBrief(f, id, role, from);
+  const inputs = from.map((d) => f.nodes[d].artifact).filter(Boolean).map((a) => `${a!.uri}@${a!.rev} (${a!.digest})`);
+  return [`Goal: ${f.plan.goal}`, `Your task: ${n.spec.task}`, `Done when: ${f.plan.done}`, inputs.length ? `Inputs: ${inputs.join(", ")}` : "", "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
+}
+
+/**
+ * A template seat's brief. It carries its inputs' summaries and findings, since a seat cannot read flows:// URIs.
+ * A done selection gate passes on only the candidate it selected. A candidate not yet selected appears under its label
+ * only: never its profile, provider or model. The pstack instruction goes only to providers that have pstack.
+ */
+function roleBrief(f: Flow, id: string, role: NonNullable<ReturnType<typeof roleOf>>, from: string[]) {
+  const n = f.nodes[id];
+  const provider = Object.values(f.profiles).find((p) => p.id === n.spec.profile)?.provider ?? "";
+  const pstack = role.pstack && PROVIDER_CAPS[provider]?.includes("pstack") ? ` ${role.pstack}` : "";
+  const sources = from.flatMap((d) => (f.nodes[d].spec.select ? (f.nodes[d].selected ? [f.nodes[d].selected!] : []) : [d]));
+  const inputs = sources.map((d) => f.nodes[d]).filter((x) => x.artifact).flatMap((x) => {
+    // A blind candidate's own text could name its model or point at its commits (trailers): hide both.
+    const t = blinded(f, x.spec.id) ? (s: string) => hideModel(s).replace(COMMIT, "[commit]") : (s: string) => s;
+    return [
+      `${blinded(f, x.spec.id) ? "Candidate " : ""}${x.spec.id} r${x.artifact!.rev} (${x.artifact!.digest})${x.summary ? `: ${t(x.summary)}` : ""}`,
+      ...(x.findings ?? []).map((g) => t(`- ${g.id}: ${g.claim}${g.repro ? ` (repro: ${g.repro}; expected: ${g.expected ?? "?"}; actual: ${g.actual ?? "?"})` : ""}`)),
+    ];
+  });
+  return [`Goal: ${f.plan.goal}`, `Role ${role.id}@v${role.v}: ${role.brief}${pstack}`, `Your task: ${n.spec.task}`, `Done when: ${f.plan.done}`,
+    inputs.length ? `Inputs:\n${inputs.join("\n")}` : "", "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
+}

@@ -1,0 +1,90 @@
+[
+ {
+  "name": "1. Create the flow from Main chat's proposal",
+  "status": "passed"
+ },
+ {
+  "name": "2. Edit the brief, provider, remove and restore, second reviewer, concurrency",
+  "status": "passed"
+ },
+ {
+  "name": "3. Save and apply a reusable preset",
+  "status": "passed"
+ },
+ {
+  "name": "4. Run with capacity 2: two running, B3 queued",
+  "status": "passed"
+ },
+ {
+  "name": "5. Advance the clock: B1 reports, B3 starts then asks",
+  "status": "passed"
+ },
+ {
+  "name": "6. Reply to B3 from Inbox while B2 is selected: only B3 gets it",
+  "status": "passed"
+ },
+ {
+  "name": "6b. Multi-select question plus free text only (EU R3)",
+  "status": "passed"
+ },
+ {
+  "name": "7. Replayed duplicate reply is rejected",
+  "status": "passed"
+ },
+ {
+  "name": "8. Main chat continues while workers run",
+  "status": "passed"
+ },
+ {
+  "name": "9. Fork B2: choose evidence, preview handoff, change provider, child edges",
+  "status": "passed"
+ },
+ {
+  "name": "10. Follow up keeps the session and adds an attempt",
+  "status": "passed"
+ },
+ {
+  "name": "11. Add a constraint mid-run: preview, then Reassess with evidence kept",
+  "status": "passed"
+ },
+ {
+  "name": "12. Merge preview: duplicate source, conflict, per-finding decisions",
+  "status": "passed"
+ },
+ {
+  "name": "13. A source changes before confirmation: stale preview blocks sending",
+  "status": "passed"
+ },
+ {
+  "name": "14. Partial merge while B2 runs: one message in Main chat",
+  "status": "passed"
+ },
+ {
+  "name": "15. Drill into a citation from the delivered message",
+  "status": "passed"
+ },
+ {
+  "name": "16. Second merge omits delivered revisions, keeps deferred ones",
+  "status": "passed"
+ },
+ {
+  "name": "17. Seat cost: API seat shows $, subscription seat shows tokens only",
+  "status": "passed"
+ },
+ {
+  "name": "18. A interactions still work: other flow, collapse, list",
+  "status": "passed"
+ },
+ {
+  "name": "19. Narrow: mid-run list, inbox reply, merge dialog fits",
+  "status": "passed"
+ },
+ {
+  "name": "19b. Answer from the conversation view with an option",
+  "status": "passed"
+ },
+ {
+  "name": "20. No console errors",
+  "status": "passed"
+ }
+]

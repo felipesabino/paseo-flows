@@ -1,0 +1,120 @@
+[
+ {
+  "name": "setup. Every seat profile runs Claude Haiku (one save per profile)",
+  "status": "passed",
+  "message": "analyst@v2, builder@v2, buyer@v2, challenger@v2, lead@v2, verifier@v2"
+ },
+ {
+  "name": "console errors (profiles)",
+  "status": "passed"
+ },
+ {
+  "name": "a1. /flow in the origin chat opens Flows with a draft",
+  "status": "passed",
+  "message": "http://localhost:8799/h/srv_2_ctpV7Pd0zL/plugin/paseo-flows/surface/flows?param.draftId=draft-cf3b9b52"
+ },
+ {
+  "name": "a2. The origin proposes a plan; the draft is parsed to proposed",
+  "status": "passed",
+  "message": "Draft plan from c5cdcf11-93e6-4c7d-bfb2-ffeff6f1b392 \u00b7 nothing runs until you press Launch Summarize the facts in each file of /private/tmp/flows-live-scratch (books.txt, fruits.txt, tools.txt), then join the three summaries into one. Done when: Three per-file fact summaries exist and the join node has combined them into one report that cites each file. Seats \u00b7 3 of 3 active \u00b7 edits change the dra"
+ },
+ {
+  "name": "console errors (plan)",
+  "status": "passed"
+ },
+ {
+  "name": "a3. Plan trimmed to <= 3 seats on Haiku and launched",
+  "status": "passed",
+  "message": "seats proposed S1,S2,S3; launched S1,S2,S3"
+ },
+ {
+  "name": "b1. Seats start running",
+  "status": "passed",
+  "message": "flow-cf3b9b52"
+ },
+ {
+  "name": "console errors (launch)",
+  "status": "passed"
+ },
+ {
+  "name": "d1. Browser reload mid-run restores the flow",
+  "status": "passed",
+  "message": "4 steps shown after reload"
+ },
+ {
+  "name": "d2. paseo plugin reload mid-run: the screen reconnects",
+  "status": "passed"
+ },
+ {
+  "name": "console errors (reload)",
+  "status": "passed"
+ },
+ {
+  "name": "console errors (status)",
+  "status": "passed"
+ },
+ {
+  "name": "b2. Follow up S1 with an option: attempt #2 via send on the same agent",
+  "status": "passed",
+  "message": "agent 268b1996-8044-485d-a03b-acbef0a683ac for 2 attempts"
+ },
+ {
+  "name": "console errors (followup)",
+  "status": "passed"
+ },
+ {
+  "name": "b2. Follow up S2 with typed text: attempt #2 via send on the same agent",
+  "status": "passed",
+  "message": "agent da12faf4-f6f6-4683-9acc-f050d5fd8ffd for 2 attempts"
+ },
+ {
+  "name": "c1. Answer the inbox question with an option",
+  "status": "passed"
+ },
+ {
+  "name": "console errors (answer)",
+  "status": "passed"
+ },
+ {
+  "name": "c2. Fork S3 into a new seat",
+  "status": "passed"
+ },
+ {
+  "name": "console errors (fork)",
+  "status": "passed"
+ },
+ {
+  "name": "e1. Review merge with Accept defaults and Send; the receipt shows",
+  "status": "passed",
+  "message": "Delivered to the origin chat. Receipt: 5e132bfc-9620-4ba5-a1e4-354c94d4980e"
+ },
+ {
+  "name": "console errors (merge)",
+  "status": "passed"
+ },
+ {
+  "name": "d3. No seat launched twice (agents by metadata flow.op, background+archived)",
+  "status": "passed",
+  "message": "flow-cf3b9b52: 4 agents, 4 ops, 1 agent each (S1#1, S2#1, S3#1, S3a#1); follow-up and answer reused S1/S2 agents"
+ },
+ {
+  "name": "e2. Origin chat received the delivery exactly once",
+  "status": "passed",
+  "message": "origin timeline: 1 user_message with receipt 5e132bfc-9620-4ba5-a1e4-354c94d4980e, 1 'Flow update' message"
+ },
+ {
+  "name": "f1. Session count",
+  "status": "passed",
+  "message": "5 of 6: origin + S1 + S2 + S3 + fork S3a, all claude-haiku-5-5"
+ },
+ {
+  "name": "f2. Usage per seat",
+  "status": "passed",
+  "message": "Host only (paseo inspect LastUsage = last turn only; S1/S2 ran more turns, so undercounted). Output tokens: origin 297, S1 825, S2 452, S3 1023, S3a 966; cache reads 45-68k each. Not in the Flows snapshot or UI (defect). No $ shown: both accounts are subscriptions."
+ },
+ {
+  "name": "b0. Every worker turn ended with a parsed flow-report",
+  "status": "passed",
+  "message": "7 turns: 6 done, 1 question (S2 #2, options With VAT/Without VAT); 0 parse failures. S3 #1 stalled on a Bash permission prompt (seats launch in mode 'default'); allowed (read-only cat in scratch). Flows UI showed it as Running, no prompt surfaced."
+ }
+]

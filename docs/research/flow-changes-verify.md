@@ -10,9 +10,13 @@ Branch: `flows/flow-7192279e/V1-1`, based on I1 (`9c0c3f3`). Date: 2026-12-15.
 
 ## Why the live run did not happen
 
-1. The running `paseo-flows` plugin loads from `/Users/felipesabino/.paseo/worktrees/0wg7m823/paseo-flows/plugin`, not from this worktree (`paseo plugin ls paseo-flows`). Running this build needs the shared plugin source pointed here, which changes Felipe's live plugin.
-2. Dry run is OFF (`~/.paseo-flows/dry-run` absent). Turning it on and reloading is the only safe way to run a scratch flow without creating real agents. That is a change to shared state.
-3. No screenshot tool was available to this seat for the Paseo UI.
+The established method is the browser walkthrough in `docs/progress.md` (Reproduce section): Playwright in `/tmp/pwtest`, test-only servers `tests/wsproxy.cjs` (port 8798) and `tests/spa.py` (port 8799) for the Paseo web bundle, dry run on, then `paseo plugin reload paseo-flows`. Its screenshots go in `prototypes/screenshots/`, not in this folder.
+
+Blockers, none tried yet:
+
+1. The running `paseo-flows` plugin loads from `/Users/felipesabino/.paseo/worktrees/0wg7m823/paseo-flows/plugin`, not from this worktree (`paseo plugin ls paseo-flows`). Running this build needs that source pointed here and a reload. The reload restarts the live plugin, which is running the orchestration that owns this seat.
+2. Dry run is OFF (`~/.paseo-flows/dry-run` absent). Turning it on is the safe way to run a scratch flow with no real agents. Turning it off later needs Felipe's approval (see `docs/runbook.md`).
+3. Earlier screenshots exist in `docs/screenshots/flow-changes/` (`decision-gate.png`, `rework-button.png`, `start-next-flow.png`, from commits `52a69df` and `c0c0aae`). They show the UI but were not taken on this build and do not cover the done check or ship step.
 
 ## Per-change result
 
@@ -20,7 +24,7 @@ Branch: `flows/flow-7192279e/V1-1`, based on I1 (`9c0c3f3`). Date: 2026-12-15.
 |---|---|---|---|---|
 | 1 | Ship step (push → PR → merge, cleanup) | `plugin/server/engine/ship.test.ts`: 4/4 pass | **Not verified live** | none |
 | 2 | Done check (deliverable, committed artifact, clean tree) | `plugin/server/seat-repo.test.ts`: 3/3 pass | **Not verified live** | none |
-| 3 | P-RESUME trace and fix | `docs/research/flow-resume-trace.md` records root cause: P-RESUME is a consequence of the missing ship step (P-MERGE). Delivery was receipted and processed. Change 1 removes it. | Trace is a document; not re-checked against `flows.db` events | none |
+| 3 | P-RESUME trace and fix | `docs/research/flow-resume-trace.md` records root cause: P-RESUME is a consequence of the missing ship step (P-MERGE). Delivery was receipted and processed. Change 1 removes it. | **Pass** (trace and root cause recorded). Not re-checked against `flows.db` events. | none (not required) |
 | 4 | Rework: fix and recheck seats, offered as button, cap 2 | `plugin/server/engine/rework.test.ts`: 14/14 pass | **Not verified live** | none |
 | 5 | End-of-flow decision gate | `plugin/server/decision-handoff.test.ts`: 11/11 pass (shared with 6) | **Not verified live** | none |
 | 6 | Next-flow handoff and Start button | `plugin/server/decision-handoff.test.ts`: 11/11 pass (shared with 5) | **Not verified live** | none |

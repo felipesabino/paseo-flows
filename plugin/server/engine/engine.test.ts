@@ -24,8 +24,25 @@ describe("plan validation", () => {
   it("a seat's brief names its own done criterion apart from the whole flow's", async () => {
     const w = await start({ ...RESEARCH, nodes: [{ id: "a", kind: "seat", profile: "buyer", task: "x", done: "Three buyers named" }, { id: "b", kind: "seat", profile: "buyer", task: "y" }] });
     const brief = (id: string) => w.store.outbox("done").map((x) => x.cmd).flatMap((c) => (c.kind === "launch" && c.attemptId === `${id}#1` ? [c.brief] : []))[0];
-    expect(brief("a")).toContain(`Your step is done when: Three buyers named\nThe whole flow is done when: ${RESEARCH.done}`);
+    expect(brief("a")).toContain("Your step is done when: Three buyers named");
+    expect(brief("a")).toContain(`The whole flow is done when: ${RESEARCH.done}`);
     expect(brief("b")).not.toMatch(/Your step is done when|^Done when/m);
+  });
+
+  it("warns when a seat has no structured check", () => {
+    const check = checkPlan(plan(RESEARCH), PROFILES);
+    expect(check.ok).toBe(true);
+    if (check.ok) {
+      expect(check.warnings.length).toBeGreaterThan(0);
+      expect(check.warnings.some((w) => w.includes("B1") && w.includes("no done criterion or structured check"))).toBe(true);
+    }
+  });
+
+  it("no warning when a seat has a check", () => {
+    const p: PlanInput = { ...RESEARCH, nodes: RESEARCH.nodes.map((n) => n.kind === "seat" ? { ...n, done: "done text", check: { deliverable: "report.md", verify: "file exists" } } : n) };
+    const check = checkPlan(plan(p), PROFILES);
+    expect(check.ok).toBe(true);
+    if (check.ok) expect(check.warnings.filter((w) => w.includes("no structured check"))).toEqual([]);
   });
 
   it("fork edges are history only and never block scheduling", async () => {
@@ -81,6 +98,26 @@ describe("scheduling", () => {
     w.ev({ type: "turn.completed", key: "turn:y", agentId: w.agentOf("B1"), turnId: "t1", outcome: "completed" });
     expect(w.node("B1").status).toBe("failed");
     expect(w.node("B1").reason).toMatch(/without the required artifact/);
+  });
+
+  it("a turn with an uncommitted artifact fails the seat", async () => {
+    const w = await start();
+    w.ev({ type: "turn.completed", key: `turn:${w.agentOf("B1")}:t1`, agentId: w.agentOf("B1"), turnId: "t1", outcome: "completed", artifact: { uri: "report://B1", digest: "d1", rev: 1 }, predicateMet: true, repo: { committed: false, clean: true, detail: "No committed changes on branch flows/f1/B1#1." } });
+    expect(w.node("B1").status).toBe("failed");
+    expect(w.node("B1").reason).toMatch(/committed/i);
+  });
+
+  it("a turn with a dirty tree fails the seat", async () => {
+    const w = await start();
+    w.ev({ type: "turn.completed", key: `turn:${w.agentOf("B1")}:t1`, agentId: w.agentOf("B1"), turnId: "t1", outcome: "completed", artifact: { uri: "report://B1", digest: "d1", rev: 1 }, predicateMet: true, repo: { committed: true, clean: false, detail: "Uncommitted changes on branch flows/f1/B1#1: src/dirty.ts" } });
+    expect(w.node("B1").status).toBe("failed");
+    expect(w.node("B1").reason).toMatch(/uncommitted/i);
+  });
+
+  it("a turn without repo facts is accepted (backward compat)", async () => {
+    const w = await start();
+    w.finish("B1");
+    expect(w.node("B1").status).toBe("done");
   });
 });
 

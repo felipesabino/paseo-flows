@@ -1,7 +1,7 @@
 // Arena comparison and Interrogate views: the template's seats side by side. Reads the flow only; acts through the Inbox.
 import { View } from "react-native";
 import type { Finding, Flow, Node } from "../shared/domain";
-import { blinded } from "../shared/templates";
+import { blinded, isCandidateGate } from "../shared/templates";
 import { Btn, Card, pinnedProfile, Row, StatusLabel, T, useUi } from "./ui";
 
 function Findings({ list }: { list?: Finding[] }) {
@@ -34,7 +34,7 @@ const who = (f: Flow, id: string) => { const p = pinnedProfile(f, f.nodes[id].sp
 
 export function ArenaPanel({ f, onGoInbox }: { f: Flow; onGoInbox: () => void }) {
   const { compact } = useUi();
-  const gate = Object.values(f.nodes).find((n) => n.spec.select)!;
+  const gate = Object.values(f.nodes).find((n) => isCandidateGate(f.nodes, n.spec))!;
   const cands = gate.spec.select!;
   const judge = Object.values(f.nodes).find((n) => n.spec.role?.startsWith("judge@"));
   const verify = Object.values(f.nodes).find((n) => n.spec.role?.startsWith("verifier@"));

@@ -7,6 +7,7 @@ import { fitNodeWidth, GY, H, layout, type Pt, W_MAX } from "./graph-layout";
 import { scriptOf, waitLine } from "./wait";
 import { pinnedProfile, StatusLabel, STATUS_LABEL, statusTone, T, useUi } from "./ui";
 import { blinded } from "../shared/templates";
+import { hasRejectFinding } from "../shared/rework";
 
 const STROKE = 2;
 const ARROW = 5;
@@ -20,7 +21,13 @@ const providerOf = (f: Flow, n: Node) => {
   return p ? `${p.id} · ${p.provider}${p.model ? ` ${p.model}` : ""}` : n.spec.profile ?? "";
 };
 const reasonOf = (f: Flow, n: Node) =>
-  n.reason ?? (n.spec.kind === "join" ? `${n.spec.needs.filter((d) => f.nodes[d]?.status === "done").length} of ${n.spec.needs.length} in` : n.status === "done" && n.outputRev ? `Output r${n.outputRev} · ${n.findings?.length ?? 0} findings` : "");
+  n.reason ?? (n.spec.kind === "join"
+    ? `${n.spec.needs.filter((d) => f.nodes[d]?.status === "done").length} of ${n.spec.needs.length} in`
+    : n.status === "done" && hasRejectFinding(n)
+      ? `Rejected · ${n.findings?.length ?? 0} findings`
+      : n.status === "done" && n.outputRev
+        ? `Output r${n.outputRev} · ${n.findings?.length ?? 0} findings`
+        : "");
 
 function StepCard({ f, id, selected, dim, onSelect, absolute, width = W_MAX }: { f: Flow; id: string; selected: boolean; dim: boolean; onSelect: (id: string) => void; absolute?: Pt; width?: number }) {
   const { theme, snap } = useUi();
@@ -48,7 +55,7 @@ function StepCard({ f, id, selected, dim, onSelect, absolute, width = W_MAX }: {
       {absolute ? (
         <>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, flexShrink: 0, backgroundColor: statusTone(c, n.status) }} />
+            <View style={{ width: 8, height: 8, borderRadius: 4, flexShrink: 0, backgroundColor: hasRejectFinding(n) ? c.statusDanger : statusTone(c, n.status) }} />
             <T size="sm" bold lines={1} style={{ flex: 1, lineHeight: 16 }}>{`${id} · ${n.spec.task}`}</T>
           </View>
           <T size="sm" muted lines={1} style={{ lineHeight: 14 }}>{providerOf(f, n) || " "}</T>

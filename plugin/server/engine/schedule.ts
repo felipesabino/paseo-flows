@@ -3,7 +3,7 @@ import type { Attempt, Command, Flow, Node } from "../../shared/domain";
 import { holdsSlot, TERMINAL } from "../../shared/domain";
 import { lastAgent, openAction, setStatus } from "./nodes";
 import { gateOptions } from "./gates";
-import { blinded, hideModel, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf } from "../../shared/templates";
+import { blinded, hideModel, isCandidateGate, ISOLATED_ACCESS, PROVIDER_CAPS, roleOf, seatBranches, SHIP_SCRIPT } from "../../shared/templates";
 import { dueChecks, startWait } from "./waits";
 import { refreshGates, releaseHold } from "./stops";
 import { readyToMerge, seatBranch } from "../../shared/delivery";
@@ -41,7 +41,11 @@ export function schedule(f: Flow, now: number, out: Command[]) {
   if (f.state === "running") dispatch(f, out);
   dueChecks(f, now, out); // a new wait is checked at once, not at the next tick
   refreshGates(f);
-  if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) { f.state = "done"; if (!readyToMerge(f)) cleanup(f, out); }
+  if (f.state !== "done" && Object.values(f.nodes).every((n) => TERMINAL.includes(n.status))) {
+    f.state = "done";
+    if (shipAutoDelete(f, out)) { /* cleanup and branch deletion handled */ }
+    else if (!readyToMerge(f)) cleanup(f, out);
+  }
 }
 
 /** Archive the seat copies once the flow's output is delivered, or on cancel (committed work stays on their branches). Until
@@ -78,11 +82,11 @@ export function dispatch(f: Flow, out: Command[]) {
     f.budget.launchesUsed += 1;
     setStatus(n, "launching");
     // An isolated seat runs in its own copy; the adapter must create it or refuse the launch.
-    // The copy starts from the picked candidate, else the step it forks, else the one isolated step it needs.
+    // The copy starts from the picked candidate, else the one isolated step it needs (e.g. recheck from fix), else the step it forks.
     const copyOf = (id: string) => f.nodes[id].attempts.filter((x) => f.attempts[x].via === "launch" && ISOLATED_ACCESS.includes(f.profiles[f.attempts[x].profile]?.access ?? "")).at(-1);
-    const picked = n.spec.needs.map((d) => f.nodes[d].selected).find(Boolean);
+    const picked = n.spec.needs.map((d) => f.nodes[d].selected).find((s): s is string => !!s && s in f.nodes);
     const isoNeeds = n.spec.needs.filter((d) => f.nodes[d].status === "done" && !blinded(f, d) && copyOf(d)); // a blind candidate never seeds a copy
-    const base = picked ?? n.spec.forkOf ?? (isoNeeds.length === 1 ? isoNeeds[0] : undefined);
+    const base = picked ?? (isoNeeds.length === 1 ? isoNeeds[0] : undefined) ?? n.spec.forkOf;
     const from = base && copyOf(base);
     const isolation = ISOLATED_ACCESS.includes(profile.access) ? { isolation: { access: profile.access, key: `${f.id}/${a.id}`, ...(from ? { from: `${f.id}/${from}` } : {}) } } : {};
     // A seat judging blind candidates gets their diffs from Flows, never their commits (issue 30).
@@ -109,8 +113,13 @@ export function newAttempt(f: Flow, nodeId: string, via: Attempt["via"], opKey: 
 const COMMIT = /\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g;
 
 /** A seat's own done criterion, if the plan gives one, then the flow's, labelled so a seat does not take it as its own. */
-const doneLines = (f: Flow, s: Flow["nodes"][string]["spec"]) =>
-  [`Your task: ${s.task}`, s.done ? `Your step is done when: ${s.done}` : "", `The whole flow is done when: ${f.plan.done}`];
+const doneLines = (f: Flow, s: Flow["nodes"][string]["spec"]) => [
+  `Your task: ${s.task}`,
+  s.done ? `Your step is done when: ${s.done}` : "",
+  s.check ? `Deliverable: ${s.check.deliverable}. Verify: ${s.check.verify}` : "",
+  `The whole flow is done when: ${f.plan.done}`,
+  s.check ? "Commit your deliverable on this branch and leave the working tree clean before you report." : "",
+];
 /**
  * A profile's instructions, pinned with the flow's version of it. Arena candidates get none: they must get the same brief,
  * so the comparison is fair. The Profiles screen says so.
@@ -145,7 +154,7 @@ function roleBrief(f: Flow, id: string, role: NonNullable<ReturnType<typeof role
   const n = f.nodes[id];
   const provider = Object.values(f.profiles).find((p) => p.id === n.spec.profile)?.provider ?? "";
   const pstack = role.pstack && PROVIDER_CAPS[provider]?.includes("pstack") ? ` ${role.pstack}` : "";
-  const sources = from.flatMap((d) => (f.nodes[d].spec.select ? (f.nodes[d].selected ? [f.nodes[d].selected!] : []) : [d]));
+  const sources = from.flatMap((d) => (isCandidateGate(f.nodes, f.nodes[d].spec) ? (f.nodes[d].selected ? [f.nodes[d].selected!] : []) : [d]));
   const inputs = sources.map((d) => f.nodes[d]).filter((x) => x.artifact).flatMap((x) => {
     // A blind candidate's own text could name its model or point at its commits (trailers): hide both.
     const t = blinded(f, x.spec.id) ? (s: string) => hideModel(s).replace(COMMIT, "[commit]") : (s: string) => s;
@@ -156,4 +165,22 @@ function roleBrief(f: Flow, id: string, role: NonNullable<ReturnType<typeof role
   });
   return [`Goal: ${f.plan.goal}`, `Role ${role.id}@v${role.v}: ${role.brief}${pstack}`, ...doneLines(f, n.spec),
     inputs.length ? `Inputs:\n${inputs.join("\n")}` : "", instructionLine(f, n), "Report observable work and evidence. An explicit lack of evidence is a valid result."].filter(Boolean).join("\n");
+}
+
+/** Shared helper: request branch deletion. Called from reduce (user request) and schedule (ship auto-delete). */
+export function deleteBranches(f: Flow, list: string[], out: Command[]) {
+  const n = (f.branches?.n ?? 0) + 1;
+  f.branches = { status: "deleting", list, n, opKey: `${f.id}:delete-branches:${n}` };
+  cleanup(f, out, true);
+  out.push({ kind: "delete_branches", opKey: f.branches.opKey, flowId: f.id, branches: list });
+}
+
+/** After a successful ship flow (every node done, at least one adapter runs SHIP_SCRIPT), auto-delete seat branches. */
+function shipAutoDelete(f: Flow, out: Command[]): boolean {
+  if (!Object.values(f.nodes).every((n) => n.status === "done")) return false;
+  if (!Object.values(f.nodes).some((n) => n.spec.kind === "adapter" && typeof n.spec.adapter === "object" && n.spec.adapter.script === SHIP_SCRIPT)) return false;
+  const list = seatBranches(f);
+  if (!list.length) return false;
+  deleteBranches(f, list, out);
+  return true;
 }

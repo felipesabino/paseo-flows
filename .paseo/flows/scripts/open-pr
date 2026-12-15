@@ -1,0 +1,43 @@
+#!/bin/bash
+# open-pr: push, open a PR, wait for CI, merge.
+# shortcut: not read-only, but idempotent; upgrade when scripts gain a "run once" mode
+set -euo pipefail
+
+seat="${1:?seat node ID required}"
+base="${2:-main}"
+
+# Find the acceptance seat's branch: flows/<flowId>/<seat>-<n>, version-sorted, last wins.
+branch=$(git branch --list "flows/${FLOW_ID:?}/${seat}-[0-9]*" | sed 's/^[ *]*//' | sort -V | tail -1)
+[ -z "$branch" ] && { echo "No result branch for ${seat} in flow ${FLOW_ID}"; exit 1; }
+
+# Already merged? Exit early for crash recovery.
+n=$(gh pr view "$branch" --json state,number --jq 'select(.state == "MERGED") | .number' 2>/dev/null || echo "")
+[ -n "$n" ] && { echo "#${n} merged. Pull main in the plugin checkout, then reload."; exit 0; }
+
+# Push (idempotent).
+git push -u origin "$branch" 2>/dev/null || true
+
+# Create PR if none exists.
+if ! gh pr view "$branch" >/dev/null 2>&1; then
+  gh pr create --head "$branch" --base "$base" --fill >/dev/null 2>&1 || { echo "Failed to create PR for ${branch}"; exit 1; }
+fi
+n=$(gh pr view "$branch" --json number --jq .number 2>/dev/null || echo "?")
+
+# Mergeability.
+m=$(gh pr view "$branch" --json mergeable --jq .mergeable 2>/dev/null || echo "UNKNOWN")
+[ "$m" = "CONFLICTING" ] && { echo "#${n} has a merge conflict"; exit 1; }
+[ "$m" = "UNKNOWN" ] && { echo "{\"message\":\"#${n} mergeability pending\"}"; exit 75; }
+
+# CI status.
+ci=$(gh pr view "$branch" --json statusCheckRollup --jq '[.statusCheckRollup[]? | .conclusion // .status] | if length == 0 then "NONE" else map(select(. != null)) | unique | join(",") end' 2>/dev/null || echo "UNKNOWN")
+case "$ci" in
+  NONE) ;;
+  *FAILURE*|*ERROR*|*CANCELLED*|*TIMED_OUT*|*ACTION_REQUIRED*) echo "#${n} CI checks are red"; exit 1 ;;
+  *PENDING*|*QUEUED*|*IN_PROGRESS*|*WAITING*|*REQUESTED*|UNKNOWN) echo "{\"message\":\"#${n} CI pending\"}"; exit 75 ;;
+  *) ;;
+esac
+
+# Merge.
+gh pr merge "$branch" --merge 2>/dev/null || { echo "#${n} merge failed"; exit 1; }
+git push origin --delete "$branch" 2>/dev/null || true
+echo "#${n} merged. Pull main in the plugin checkout, then reload."

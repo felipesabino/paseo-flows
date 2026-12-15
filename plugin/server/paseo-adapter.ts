@@ -134,7 +134,7 @@ export class PaseoAdapter implements Adapter {
   async check(cmd: Extract<Command, { kind: "check" }>): Promise<CheckResult> {
     if (!cmd.script) throw new Error("This wait names no script; an unknown check result is never success.");
     if (!cmd.cwd) return { ok: true, remote: "failed", reason: "The origin workspace directory is unknown, so the script cannot run." };
-    return runScript(cmd.cwd, cmd.script);
+    return runScript(cmd.cwd, cmd.script, undefined, { FLOW_ID: cmd.flowId });
   }
 
   async inspect(cmd: Command): Promise<Inspection> {

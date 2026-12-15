@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Paseo Flows — Decision Gate &amp; Next-Flow Handoff Prototype</title>
+<style>
+  :root {
+    --surface0: #16171b;
+    --surface1: #22242a;
+    --surface2: #2b2e36;
+    --border: #363944;
+    --foreground: #eceef2;
+    --foreground-muted: #9398a6;
+    --accent: #6ea8fe;
+    --accent-fg: #0f172a;
+    --status-success: #4ade80;
+    --status-warning: #facc15;
+    --status-danger: #f87171;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--surface0);
+    color: var(--foreground);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .screen {
+    min-height: 100vh;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 1440px;
+    margin: 0 auto;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .between { justify-content: space-between; }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface1);
+    color: var(--foreground);
+    border-radius: 6px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .btn.small { padding: 4px 9px; font-size: 12px; }
+  .btn.selected { border-color: var(--accent); background: var(--surface2); }
+  .btn.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface1);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card.accent { border-color: var(--accent); }
+  .card.warn { border-color: var(--status-warning); }
+  .muted { color: var(--foreground-muted); }
+  .sm { font-size: 12px; }
+  .lg { font-size: 16px; }
+  .bold { font-weight: 600; }
+  .mono { font-family: var(--mono); }
+  .tone-accent { color: var(--accent); }
+  .tone-success { color: var(--status-success); }
+  .tone-warning { color: var(--status-warning); }
+  .tone-danger { color: var(--status-danger); }
+
+  .split {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .graph-pane {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 360px;
+    border: 1px solid rgba(54, 57, 68, 0.55);
+    border-radius: 10px;
+    background: #1a1c22;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+  .inspector-pane {
+    width: 420px;
+    flex: 0 0 420px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .step-card {
+    width: 240px;
+    min-height: 62px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface1);
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--foreground);
+    font-family: inherit;
+  }
+  .step-card.selected { border: 2px solid var(--accent); }
+  .step-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  .dot.done { background: var(--status-success); }
+  .dot.needs_input { background: var(--status-warning); }
+  .dot.running { background: var(--accent); }
+  .dot.blocked { background: var(--foreground-muted); }
+  .dot.failed { background: var(--status-danger); }
+
+  .edge-v {
+    width: 2px;
+    height: 22px;
+    background: var(--foreground-muted);
+    opacity: 0.65;
+    position: relative;
+  }
+  .edge-v::after {
+    content: "";
+    position: absolute;
+    left: -3px;
+    bottom: -1px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid var(--foreground-muted);
+  }
+
+  .option-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--foreground);
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    font-size: 13px;
+  }
+  .option-row.checked {
+    border-color: var(--accent);
+    background: var(--surface2);
+  }
+  .field-label { font-size: 12px; color: var(--foreground-muted); margin-bottom: 3px; }
+  .textarea {
+    width: 100%;
+    min-height: 60px;
+    background: var(--surface0);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    font-family: inherit;
+    font-size: 13px;
+    resize: vertical;
+  }
+  .code-pill {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--surface0);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    color: var(--accent);
+  }
+  .outgoing {
+    background: var(--surface0);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .proto-bar {
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    background: #1a1c22;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+</style>
+</head>
+<body>
+<div id="root" class="screen"></div>
+<script>
+const WALKTHROUGH = "docs/native-walkthrough.md";
+const DEFAULT_DECISION_OPTIONS = ["Accept and ship", "Request rework", "Defer"];
+const NEXT_FLOW_HANDOFF = "If follow-up work has a different goal, end your report with one fenced flow-plan JSON block drafting the next flow.";
+
+const VALID_NEXT_PLAN = {
+  version: 1,
+  goal: "Add telemetry dashboard and error alerts for Flows runner",
+  done: "Metrics exported, alerts tested, and screenshots committed",
+  maxActive: 2,
+  nodes: [
+    { id: "B1", kind: "seat", profile: "builder", task: "Export outbox and drain metrics from runner.ts", needs: [], required: true },
+    { id: "accept", kind: "seat", profile: "lead", task: "Verify metrics and alert tests; draft next flow-plan if needed", needs: ["B1"], required: true },
+    { id: "decide", kind: "gate", select: DEFAULT_DECISION_OPTIONS, task: `End-of-flow decision and human validation (${WALKTHROUGH}): review open decisions and pick how to close this flow.`, needs: ["accept"], required: true }
+  ]
+};
+
+function makeInitialState() {
+  return {
+    tab: "flow", // "flow" | "inbox" | "plan"
+    template: "decision", // "research" | "arena" | "interrogate" | "decision"
+    activeFlowId: "flow-7192279e",
+    selectedNode: "accept",
+    inboxPick: "",
+    inboxNote: "",
+    invalidDraftMode: false,
+    flows: {
+      "flow-7192279e": {
+        id: "flow-7192279e",
+        goal: "Ship decision gate template and next-flow handoff",
+        done: `Acceptance report reviewed, human validation (${WALKTHROUGH}) completed, and end-of-flow decision recorded`,
+        template: "decision@v1",
+        state: "running",
+        nodes: {
+          work: {
+            id: "work",
+            kind: "seat",
+            profile: "builder · claude",
+            task: "Build decision gate template and next-flow handoff",
+            status: "done",
+            summary: "Implemented decision@v1 template, gateOptions support, and next-flow handoff UI.",
+            findings: [{ id: "F-work-1", claim: "All 265 unit tests and typecheck pass.", sources: ["plugin/shared/templates.ts"] }]
+          },
+          accept: {
+            id: "accept",
+            kind: "seat",
+            profile: "lead · claude",
+            task: `Compare the evidence from work with done; list what is complete, what is missing, and each open decision with a recommendation. ${NEXT_FLOW_HANDOFF}`,
+            status: "done",
+            summary: "All acceptance checks pass. Open validation checklist in docs/native-walkthrough.md. Telemetry work has a different goal and is drafted as the next flow below.",
+            nextPlan: VALID_NEXT_PLAN,
+            findings: [{ id: "F-accept-1", claim: "Decision gate and Start next flow button verified.", sources: ["docs/screenshots/flow-changes/decision-gate.png"] }]
+          },
+          decide: {
+            id: "decide",
+            kind: "gate",
+            select: DEFAULT_DECISION_OPTIONS,
+            task: `End-of-flow decision and human validation (${WALKTHROUGH}): review the acceptance report and open decisions, run the walkthrough, and pick how to close this flow.`,
+            status: "needs_input",
+            reason: "Your authorization is required.",
+            selected: undefined
+          }
+        },
+        order: ["work", "accept", "decide"],
+        actionOpen: true
+      }
+    }
+  };
+}
+
+let state = makeInitialState();
+
+function getActiveFlow() {
+  return state.flows[state.activeFlowId];
+}
+
+function getNextPlanForFlow(f) {
+  for (const id of [...f.order].reverse()) {
+    const n = f.nodes[id];
+    if (n && n.kind === "seat" && n.status === "done") {
+      if (state.invalidDraftMode && id === "accept") return null;
+      if (n.nextPlan) return { nodeId: id, plan: n.nextPlan };
+    }
+  }
+  return null;
+}
+
+function startNextFlow(plan) {
+  const newId = "flow-next-01";
+  const nodes = {};
+  for (const spec of plan.nodes) {
+    nodes[spec.id] = {
+      id: spec.id,
+      kind: spec.kind,
+      profile: spec.profile ? `${spec.profile} · claude` : undefined,
+      select: spec.select,
+      task: spec.task,
+      status: spec.needs.length === 0 ? "running" : "blocked",
+      reason: spec.needs.length ? `Waits on ${spec.needs.join(", ")}` : undefined
+    };
+  }
+  state.flows[newId] = {
+    id: newId,
+    goal: plan.goal,
+    done: plan.done,
+    template: "custom",
+    state: "running",
+    nodes,
+    order: plan.nodes.map((n) => n.id),
+    actionOpen: false
+  };
+  state.activeFlowId = newId;
+  state.selectedNode = plan.nodes[0].id;
+  state.tab = "flow";
+  render();
+}
+
+function answerDecisionGate(choice) {
+  const f = getActiveFlow();
+  const g = f.nodes.decide;
+  if (!g) return;
+  f.actionOpen = false;
+  if (choice === "Reject") {
+    g.status = "failed";
+    g.selected = undefined;
+    g.reason = state.inboxNote.trim() ? `You declined the gate: ${state.inboxNote.trim()}` : "You declined the gate.";
+  } else {
+    g.status = "done";
+    g.selected = choice;
+    g.reason = `You picked ${choice}.`;
+    f.state = "done";
+  }
+  state.inboxPick = "";
+  state.inboxNote = "";
+  render();
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function renderPlanPreview() {
+  const isDec = state.template === "decision";
+  return `
+    <div class="col" data-testid="plan-preview">
+      <div class="card">
+        <div class="sm muted">Draft plan from origin-chat · nothing runs until you press Launch</div>
+        <div class="bold">Ship decision gate template and next-flow handoff</div>
+        <div class="muted">The whole flow is done when: ${isDec ? `Acceptance report reviewed, human validation (${WALKTHROUGH}) completed, and end-of-flow decision recorded` : "A sourced report with findings and limits"}</div>
+      </div>
+      <div class="card" data-testid="plan-template">
+        <div class="bold">Template</div>
+        <div class="row">
+          <button class="btn small ${state.template === "research" ? "selected" : ""}" data-testid="template-research" onclick="setTemplate('research')">Research (as proposed)</button>
+          <button class="btn small ${state.template === "arena" ? "selected" : ""}" data-testid="template-arena" onclick="setTemplate('arena')">Arena (arena@v1)</button>
+          <button class="btn small ${state.template === "interrogate" ? "selected" : ""}" data-testid="template-interrogate" onclick="setTemplate('interrogate')">Interrogate (interrogate@v1)</button>
+          <button class="btn small ${state.template === "decision" ? "selected" : ""}" data-testid="template-decision" onclick="setTemplate('decision')">${state.template === "decision" ? "✓ " : ""}Decision (decision@v1)</button>
+        </div>
+        <div class="sm muted">
+          ${isDec
+            ? `Work seat, an acceptance seat that drafts a next flow-plan for different-goal follow-ups, and an end-of-flow decision gate linking ${WALKTHROUGH} with selectable outcomes.`
+            : "Other template selected."}
+        </div>
+      </div>
+      <div class="card" data-testid="plan-nodes">
+        <div class="bold">Steps · decision@v1</div>
+        <div class="card">
+          <div class="bold">work · seat (builder)</div>
+          <div class="sm muted">Build decision gate template and next-flow handoff</div>
+        </div>
+        <div class="card" data-testid="plan-seat-accept">
+          <div class="bold">accept · seat (lead) · after work</div>
+          <div class="sm">Compare the evidence from work with done; list what is complete, what is missing, and each open decision with a recommendation. ${esc(NEXT_FLOW_HANDOFF)}</div>
+        </div>
+        <div class="card accent" data-testid="plan-gate-decide">
+          <div class="bold">decide · gate · after accept</div>
+          <div class="sm">End-of-flow decision and human validation (<span class="code-pill">${WALKTHROUGH}</span>): review the acceptance report and open decisions, run the walkthrough, and pick how to close this flow.</div>
+          <div class="sm muted">Options: ${DEFAULT_DECISION_OPTIONS.join(" · ")} · Reject</div>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn primary" onclick="setTab('flow')">Launch</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderNextFlowCard(fromNodeId, plan, testId, btnTestId) {
+  return `
+    <div class="card accent" data-testid="${testId}">
+      <div class="row between">
+        <div class="bold tone-accent">Next flow handoff · drafted by ${esc(fromNodeId)}</div>
+        <span class="sm muted">Different-goal follow-up · ${plan.nodes.length} steps · max ${plan.maxActive} active</span>
+      </div>
+      <div class="bold">${esc(plan.goal)}</div>
+      <div class="sm muted">Done when: ${esc(plan.done)}</div>
+      <div class="col" style="gap:4px">
+        ${plan.nodes.map((n) => `<div class="sm"><span class="mono bold">${esc(n.id)}</span> <span class="muted">(${esc(n.kind)}${n.profile ? ` · ${esc(n.profile)}` : n.select ? ` · ${n.select.join(" / ")}` : ""})</span> — ${esc(n.task)}</div>`).join("")}
+      </div>
+      <div class="row">
+        <button class="btn primary" data-testid="${btnTestId}" onclick="window.__startNextFlow()">Start next flow</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderInspector(f) {
+  const n = f.nodes[state.selectedNode];
+  if (!n) return `<div class="muted">Select a step to inspect.</div>`;
+  const kindLabel = n.kind === "seat" ? "Seat" : "Human gate";
+  const statusMap = { done: "Done", needs_input: "Needs you", running: "Running", blocked: "Blocked", failed: "Failed" };
+  const toneMap = { done: "tone-success", needs_input: "tone-warning", running: "tone-accent", blocked: "muted", failed: "tone-danger" };
+
+  let extra = "";
+  if (n.kind === "gate") {
+    extra = `
+      <div class="card ${n.status === "needs_input" ? "warn" : ""}" data-testid="inspector-decision-gate">
+        <div class="bold">End-of-flow decision &amp; validation gate</div>
+        <div class="sm">Human validation walkthrough: <span class="code-pill">${WALKTHROUGH}</span></div>
+        <div class="sm muted">Options: ${n.select.join(" · ")} · Reject</div>
+        ${n.selected ? `<div class="sm bold tone-success">Recorded decision: ${esc(n.selected)}</div>` : ""}
+        ${n.status === "needs_input" ? `<div class="row"><button class="btn primary" data-testid="inspector-go-inbox" onclick="setTab('inbox')">Answer in Inbox</button></div>` : ""}
+      </div>
+    `;
+  } else if (n.id === "accept" && state.invalidDraftMode) {
+    extra = `
+      <div class="card warn" data-testid="inspector-invalid-draft">
+        <div class="bold tone-warning">Next flow-plan draft is invalid</div>
+        <div class="sm muted">The flow-plan block is invalid: maxActive Number must be less than or equal to 8</div>
+      </div>
+    `;
+  } else if (n.nextPlan) {
+    extra = renderNextFlowCard(n.id, n.nextPlan, "inspector-next-flow", "inspector-start-next-flow");
+  }
+
+  return `
+    <div class="col" data-testid="inspector">
+      <div class="col" style="gap:4px">
+        <div class="sm muted">${kindLabel} · ${esc(f.id)}</div>
+        <div class="lg bold">${esc(n.id)} · ${esc(n.task)}</div>
+        <div class="sm bold ${toneMap[n.status] || "muted"}">${statusMap[n.status] || n.status}</div>
+        ${n.reason ? `<div class="muted">${esc(n.reason)}</div>` : ""}
+        ${n.profile ? `<div class="sm muted">Profile ${esc(n.profile)}</div>` : ""}
+      </div>
+      ${n.summary ? `<div class="col" style="gap:4px"><div class="sm bold muted">Summary</div><div>${esc(n.summary)}</div></div>` : ""}
+      ${extra}
+      ${n.findings ? `<div class="col" style="gap:6px"><div class="sm bold muted">Findings (${n.findings.length})</div>${n.findings.map((x) => `<div class="card"><div class="sm mono muted">${esc(x.id)}</div><div>${esc(x.claim)}</div><div class="sm muted">Sources: ${esc(x.sources.join(", "))}</div></div>`).join("")}</div>` : ""}
+    </div>
+  `;
+}
+
+function renderInbox() {
+  const f = state.flows["flow-7192279e"];
+  const g = f.nodes.decide;
+  if (!f.actionOpen) {
+    return `
+      <div class="col" data-testid="inbox-view">
+        <div class="lg bold">Inbox · 0 need you</div>
+        <div class="muted">Nothing needs you.</div>
+      </div>
+    `;
+  }
+  return `
+    <div class="col" data-testid="inbox-view">
+      <div class="lg bold">Inbox · 1 needs you</div>
+      <div class="card accent" data-testid="inbox-decision-gate">
+        <div class="sm muted">${esc(f.id)} › decide · decision gate v1</div>
+        <div class="bold">Decision: ${esc(g.task)}</div>
+        <div class="sm muted">Complete human validation with <span class="code-pill">${WALKTHROUGH}</span>, review open decisions from the acceptance report, then pick one option.</div>
+        <div class="col" role="radiogroup" style="gap:6px">
+          ${g.select.map((o) => `
+            <button class="option-row ${state.inboxPick === o ? "checked" : ""}" role="radio" aria-checked="${state.inboxPick === o}" data-testid="decision-opt-${esc(o)}" onclick="pickInboxOption('${esc(o)}')">
+              <span class="mono">${state.inboxPick === o ? "(•)" : "( )"}</span>
+              <span>${esc(o)}</span>
+            </button>
+          `).join("")}
+        </div>
+        <div>
+          <div class="field-label">Note (optional)</div>
+          <textarea class="textarea" data-testid="decision-note" oninput="state.inboxNote = this.value">${esc(state.inboxNote)}</textarea>
+        </div>
+        <div class="row">
+          <button class="btn primary" data-testid="decision-submit" ${!state.inboxPick ? "disabled" : ""} onclick="answerDecisionGate(state.inboxPick)">${state.inboxPick ? `Choose: ${esc(state.inboxPick)}` : "Pick a decision"}</button>
+          <button class="btn" data-testid="decision-reject" onclick="answerDecisionGate('Reject')">Reject</button>
+          <button class="btn" onclick="setTab('flow')">Show in flow</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderFlowView() {
+  const f = getActiveFlow();
+  const handoff = getNextPlanForFlow(f);
+  const statusMap = { done: "Done", needs_input: "Needs you", running: "Running", blocked: "Blocked", failed: "Failed" };
+  return `
+    <div class="col">
+      <div class="row">
+        ${Object.values(state.flows).map((fl) => `<button class="btn small ${fl.id === state.activeFlowId ? "selected" : ""}" data-testid="pick-${fl.id}" onclick="pickFlow('${fl.id}')">${esc(fl.id)} · ${esc(fl.goal.slice(0, 32))} · ${esc(fl.state)}</button>`).join("")}
+      </div>
+      <div class="card">
+        <div class="row between">
+          <div class="col" style="gap:2px">
+            <div class="bold">${esc(f.goal)}</div>
+            <div class="sm muted">${esc(f.id)} · ${esc(f.template)} · done when: ${esc(f.done)}</div>
+          </div>
+          <div class="bold ${f.state === "done" ? "tone-success" : "tone-accent"}">Flow ${esc(f.state)}</div>
+        </div>
+      </div>
+      ${handoff ? renderNextFlowCard(handoff.nodeId, handoff.plan, "next-flow-handoff", "start-next-flow") : ""}
+      <div class="split">
+        <div class="graph-pane" data-testid="flow-graph">
+          ${f.order.map((id, idx) => {
+            const n = f.nodes[id];
+            return `
+              ${idx > 0 ? `<div class="edge-v"></div>` : ""}
+              <button class="step-card ${state.selectedNode === id ? "selected" : ""}" data-testid="step-${esc(id)}" onclick="selectNode('${esc(id)}')">
+                <div class="step-title"><span class="dot ${esc(n.status)}"></span><span>${esc(id)} · ${esc(n.task)}</span></div>
+                <div class="sm muted">${n.kind === "gate" ? "You decide" : esc(n.profile || "")}</div>
+                <div class="sm muted" style="font-size:11px">${statusMap[n.status] || n.status}${n.reason ? ` · ${esc(n.reason)}` : ""}</div>
+              </button>
+            `;
+          }).join("")}
+        </div>
+        <div class="inspector-pane">${renderInspector(f)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  const inboxCount = state.flows["flow-7192279e"].actionOpen ? 1 : 0;
+  document.getElementById("root").innerHTML = `
+    <div class="proto-bar">
+      <div class="row">
+        <button class="btn small ${state.tab === "plan" ? "selected" : ""}" data-testid="tab-plan" onclick="setTab('plan')">Plan preview</button>
+        <button class="btn small ${state.tab === "flow" ? "selected" : ""}" data-testid="tab-flow" onclick="setTab('flow')">Flow</button>
+        <button class="btn small ${state.tab === "inbox" ? "selected" : ""}" data-testid="tab-inbox" onclick="setTab('inbox')">Inbox (${inboxCount})</button>
+      </div>
+      <div class="sm muted">Prototype · Changes 5 &amp; 6 (Decision gate + Next-flow handoff)</div>
+    </div>
+    ${state.tab === "plan" ? renderPlanPreview() : state.tab === "inbox" ? renderInbox() : renderFlowView()}
+  `;
+}
+
+window.setTab = (t) => { state.tab = t; render(); };
+window.setTemplate = (t) => { state.template = t; render(); };
+window.selectNode = (id) => { state.selectedNode = id; render(); };
+window.pickFlow = (id) => { state.activeFlowId = id; state.selectedNode = state.flows[id].order[0]; render(); };
+window.pickInboxOption = (o) => { state.inboxPick = state.inboxPick === o ? "" : o; render(); };
+window.answerDecisionGate = answerDecisionGate;
+window.__startNextFlow = () => {
+  const f = getActiveFlow();
+  const h = getNextPlanForFlow(f);
+  if (h) startNextFlow(h.plan);
+};
+window.__protoReset = () => { state = makeInitialState(); render(); };
+window.__protoSetState = (patch) => { Object.assign(state, patch); render(); };
+window.__protoGetState = () => state;
+
+render();
+</script>
+</body>
+</html>

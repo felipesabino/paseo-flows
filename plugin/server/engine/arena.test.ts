@@ -183,7 +183,7 @@ describe("capability checks at plan check", () => {
 
   it("pstack instructions on a provider without pstack: a warning, and the brief leaves them out", async () => {
     const { warnings } = admitPlan(arena(), PROFILES, hostCaps(true));
-    expect(warnings).toEqual(['Seat "judge" runs on codex, which has no pstack skills: its judge@v1 brief is adapted (the pstack instruction is left out).']);
+    expect(warnings).toContain('Seat "judge" runs on codex, which has no pstack skills: its judge@v1 brief is adapted (the pstack instruction is left out).');
     const w = await judged();
     expect(launchOf(w, "judge").brief).not.toContain("pstack");
   });

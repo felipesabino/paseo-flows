@@ -1,6 +1,7 @@
 // Merge bookkeeping and gate approvals tied to upstream artifacts.
 import type { Flow, Node } from "../../shared/domain";
 import { TERMINAL } from "../../shared/domain";
+import { isCandidateGate } from "../../shared/templates";
 import { APPROVE, openAction, REJECT, setStatus } from "./nodes";
 
 export function delivered(f: Flow, mergeId: string, receipt: string) {
@@ -28,8 +29,12 @@ export function upstreamArtifacts(f: Flow, gateId: string) {
   return snap;
 }
 
-/** A selection gate offers the candidates that finished, by label, plus Reject (no winner); any other gate Approve or Reject. */
-export const gateOptions = (f: Flow, g: Node) => (g.spec.select ? [...g.spec.select.filter((id) => f.nodes[id]?.status === "done"), REJECT] : [APPROVE, REJECT]);
+/** A candidate selection gate offers finished candidates plus Reject; a decision gate offers its select options plus Reject; any other gate Approve or Reject. */
+export const gateOptions = (f: Flow, g: Node) => {
+  if (!g.spec.select) return [APPROVE, REJECT];
+  const opts = isCandidateGate(f.nodes, g.spec) ? g.spec.select.filter((id) => f.nodes[id]?.status === "done") : g.spec.select;
+  return opts.includes(REJECT) ? opts : [...opts, REJECT];
+};
 
 /** An approved gate whose upstream artifact changed is reopened, and the work after it stops until you approve again. */
 export function reopenGates(f: Flow, changedId: string) {
@@ -48,4 +53,23 @@ export function reopenGates(f: Flow, changedId: string) {
     openAction(f, g.spec.id, "", `${g.spec.task} (input changed: ${changedId} r${a.rev}, ${a.digest})`, gateOptions(f, g), false);
     setStatus(g, "needs_input", `${changedId} changed after approval (now r${a.rev}, ${a.digest}). Approve again.`);
   }
+}
+
+/** Reopen a rejected (failed) gate so schedule() can open a fresh approval action once upstream needs are met. */
+export function retryGate(f: Flow, gateId: string, reason?: string): string | undefined {
+  if (f.state === "cancelled") return "The flow is cancelled.";
+  const g = f.nodes[gateId];
+  if (!g) return `Unknown step ${gateId}.`;
+  if (g.spec.kind !== "gate") return `Only a rejected gate can be retried; ${gateId} is a ${g.spec.kind}.`;
+  if (g.status !== "failed") return `Gate ${gateId} is ${g.status}, not rejected.`;
+  g.approval = undefined;
+  g.selected = undefined;
+  setStatus(g, "blocked", reason);
+  // Clear stale dead-step reasons on downstream blocked nodes so schedule() re-evaluates them cleanly.
+  for (const d of downstream(f, gateId)) {
+    const dn = f.nodes[d];
+    if (dn.status === "blocked") dn.reason = undefined;
+  }
+  if (f.state === "done") f.state = "running";
+  return undefined;
 }

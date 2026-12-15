@@ -3,11 +3,12 @@ import type { Command, EngineEvent, EngineState, Flow, Node, Profile } from "../
 import { holdsSlot, openBlockers, PlanNodeSchema, TERMINAL } from "../../shared/domain";
 import { checkPlan } from "./plan";
 import { composeDelivery, mergeBasis } from "../../shared/delivery";
-import { delivered, markStale, reopenGates, upstreamArtifacts } from "./gates";
+import { delivered, markStale, reopenGates, retryGate, upstreamArtifacts } from "./gates";
 import { ALLOW, APPROVE, attemptOfAgent, attemptOfOp, DENY, endTurn, lastAgent, midTurn, openAction, permitOfOp, reopenPermission, REJECT, resumeIfClear, setStatus, ZERO } from "./nodes";
-import { cleanup, schedule } from "./schedule";
+import { cleanup, deleteBranches, schedule } from "./schedule";
 import { applyCheck, checkNow, dueChecks, startWait } from "./waits";
-import { blinded, seatBranches } from "../../shared/templates";
+import { blinded, isCandidateGate, seatBranches } from "../../shared/templates";
+import { buildReworkPair } from "../../shared/rework";
 import { afterCheck, answerBlocker, closeBlockers, judgeCheck, releaseHold } from "./stops";
 
 export { ALLOW, APPROVE, DENY, REJECT };
@@ -55,23 +56,35 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
 
     case "node.forked":
     case "node.added": {
-      // A fork or an added seat is a new node in a new plan revision. A fork edge is history; it never orders execution.
-      const parsed = PlanNodeSchema.safeParse(ev.node);
-      if (!parsed.success) return reject(`Invalid ${ev.type === "node.forked" ? "fork" : "step"}: ${parsed.error.issues[0]?.message}`);
-      const spec = parsed.data;
-      if (ev.type === "node.forked" && !spec.forkOf) return reject("A fork must name the step it comes from.");
-      if (spec.forkOf && blinded(f, spec.forkOf)) return reject(`${spec.forkOf} is a candidate: no fork before the selection.`);
-      if (f.state === "cancelled") return reject("The flow is cancelled.");
-      // A script step is checked and pinned only at launch; a new node must not add an unpinned one.
-      if (spec.kind !== "seat") return reject("Only a seat can be forked or added.");
-      const plan = { ...f.plan, nodes: [...f.plan.nodes, spec] };
-      const check = checkPlan(plan, Object.values(f.profiles));
-      if (!check.ok) return reject(check.errors.join(" "));
-      f.plan = plan;
-      f.order = check.order;
-      f.planRev += 1;
-      f.nodes[spec.id] = { spec, status: "blocked", attempts: [], outputRev: 0 };
-      if (f.state === "done") f.state = "running";
+      const why = addSeat(f, ev.node, ev.type === "node.forked");
+      if (why) return reject(why);
+      break;
+    }
+    case "node.retry": {
+      const why = retryGate(f, ev.nodeId, ev.reason);
+      if (why) return reject(why);
+      break;
+    }
+    case "node.rework": {
+      const pair = buildReworkPair(f, ev.nodeId, ev.note);
+      if (!pair.ok) return reject(pair.reason);
+      const fixErr = addSeat(f, pair.fix, true);
+      if (fixErr) return reject(fixErr);
+      const recheckErr = addSeat(f, pair.recheck, true);
+      if (recheckErr) return reject(recheckErr);
+      if (f.nodes[ev.nodeId].spec.kind === "gate") {
+        // Reopen the rejected gate behind the new recheck seat and recompute topological order.
+        const g = f.nodes[ev.nodeId];
+        const nextSpec = { ...g.spec, needs: [...g.spec.needs, pair.recheck.id] };
+        const plan = { ...f.plan, nodes: f.plan.nodes.map((x) => (x.id === g.spec.id ? nextSpec : x)) };
+        const check = checkPlan(plan, Object.values(f.profiles));
+        if (!check.ok) return reject(check.errors.join(" "));
+        f.plan = plan;
+        f.order = check.order;
+        g.spec = nextSpec;
+        const retryErr = retryGate(f, ev.nodeId, `Reopened for rework round ${pair.round}: waiting on ${pair.recheck.id}.`);
+        if (retryErr) return reject(retryErr);
+      }
       break;
     }
 
@@ -147,6 +160,16 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       if (!midTurn(f, n)) return reject(`Turn ended for ${a.nodeId}, which is ${n.status}.`);
       endTurn(f, a, ev.turnId, ev.usage, ev.via);
       if (ev.outcome === "completed" && ev.artifact && ev.predicateMet) {
+        if (ev.repo && !ev.repo.committed) {
+          a.result = { kind: "failed", detail: ev.repo.detail ?? "artifact not committed" };
+          setStatus(n, "failed", ev.repo.detail ?? `The artifact is not committed on the seat branch.`);
+          break;
+        }
+        if (ev.repo && !ev.repo.clean) {
+          a.result = { kind: "failed", detail: ev.repo.detail ?? "working tree not clean" };
+          setStatus(n, "failed", ev.repo.detail ?? "The seat's working tree has uncommitted changes.");
+          break;
+        }
         a.result = { kind: "done" };
         n.artifact = ev.artifact;
         n.outputRev = ev.artifact.rev;
@@ -157,6 +180,8 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
         reopenGates(f, a.nodeId);
       } else if (ev.outcome === "completed") {
         a.result = { kind: "failed", detail: "no artifact or predicate" };
+        if (ev.findings) n.findings = ev.findings;
+        if (ev.summary) n.summary = ev.summary;
         setStatus(n, "failed", ev.artifact ? "The done predicate is not met." : "The turn ended without the required artifact.");
       } else {
         a.result = { kind: ev.outcome === "canceled" ? "canceled" : "failed", detail: ev.error };
@@ -190,13 +215,14 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       }
       if (n.spec.kind === "gate") {
         // Approval is a choice, never parsed from free text, and it is tied to the exact upstream artifacts.
-        // A selection gate takes a candidate label from its options, never parsed from free text.
+        // A selection or decision gate takes an option from act.options, never parsed from free text.
+        const cand = isCandidateGate(f.nodes, n.spec);
         if (n.spec.select ? !ev.choice || !act.options.includes(ev.choice) : ev.choice !== APPROVE && ev.choice !== REJECT)
-          return reject(n.spec.select ? `Pick one of ${act.options.filter((o) => o !== REJECT).join(", ") || "no candidate"}, or ${REJECT} for no winner.` : `Choose ${APPROVE} or ${REJECT}.`);
+          return reject(n.spec.select ? `Pick one of ${act.options.filter((o) => o !== REJECT).join(", ") || "no option"}, or ${REJECT}${cand ? " for no winner" : ""}.` : `Choose ${APPROVE} or ${REJECT}.`);
         if (ev.choice !== REJECT && openBlockers(f).length) return reject(`${releaseHold(f, act.nodeId)} The gate cannot be approved until a check clears it.`);
         act.status = "answered";
         if (ev.choice !== REJECT) { n.approval = upstreamArtifacts(f, act.nodeId); n.selected = n.spec.select ? ev.choice : undefined; setStatus(n, "done", n.selected ? `You picked ${n.selected}.` : undefined); }
-        else setStatus(n, "failed", n.spec.select ? `No winner${ev.text ? `: ${ev.text}` : "."}` : `You declined the gate${ev.text ? `: ${ev.text}` : "."}`);
+        else setStatus(n, "failed", cand ? `No winner${ev.text ? `: ${ev.text}` : "."}` : `You declined the gate${ev.text ? `: ${ev.text}` : "."}`);
       } else {
         act.status = "answered";
         n.pendingSend = { text: [ev.choice, ev.text].filter(Boolean).join("\n"), opKey: `${f.id}:${act.id}:v${act.version}:answer` };
@@ -289,15 +315,11 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       break;
     }
     case "branches.delete_requested": {
-      // Issue 31: only a finished flow; the list is fixed now, so the adapter deletes exactly what you confirmed.
       if (f.state !== "done" && f.state !== "cancelled") return reject("Finish or cancel the flow before you delete its seat branches.");
       const list = seatBranches(f);
       if (!list.length) return reject("This flow has no seat branches.");
       if (f.branches?.status === "deleting") break;
-      const n = (f.branches?.n ?? 0) + 1;
-      f.branches = { status: "deleting", list, n, opKey: `${f.id}:delete-branches:${n}` };
-      cleanup(f, out, true); // a checked-out copy blocks its branch deletion; the outbox runs in order
-      out.push({ kind: "delete_branches", opKey: f.branches.opKey, flowId: f.id, branches: list });
+      deleteBranches(f, list, out);
       break;
     }
     case "branches.deleted": {
@@ -318,6 +340,27 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
 }
 
 // ---------- helpers ----------
+/** Add a seat (forked or newly added) in a new plan revision. A fork edge is history; it never orders execution. */
+function addSeat(f: Flow, raw: unknown, isFork: boolean): string | undefined {
+  const parsed = PlanNodeSchema.safeParse(raw);
+  if (!parsed.success) return `Invalid ${isFork ? "fork" : "step"}: ${parsed.error.issues[0]?.message}`;
+  const spec = parsed.data;
+  if (isFork && !spec.forkOf) return "A fork must name the step it comes from.";
+  if (spec.forkOf && blinded(f, spec.forkOf)) return `${spec.forkOf} is a candidate: no fork before the selection.`;
+  if (f.state === "cancelled") return "The flow is cancelled.";
+  // A script step is checked and pinned only at launch; a new node must not add an unpinned one.
+  if (spec.kind !== "seat") return "Only a seat can be forked or added.";
+  const plan = { ...f.plan, nodes: [...f.plan.nodes, spec] };
+  const check = checkPlan(plan, Object.values(f.profiles));
+  if (!check.ok) return check.errors.join(" ");
+  f.plan = plan;
+  f.order = check.order;
+  f.planRev += 1;
+  f.nodes[spec.id] = { spec, status: "blocked", attempts: [], outputRev: 0 };
+  if (f.state === "done") f.state = "running";
+  return undefined;
+}
+
 function createFlow(id: string, ev: Extract<EngineEvent, { type: "flow.created" }>, order: string[]): Flow {
   const latest = new Map<string, Profile>();
   for (const p of ev.profiles) if ((latest.get(p.id)?.v ?? 0) < p.v) latest.set(p.id, p);

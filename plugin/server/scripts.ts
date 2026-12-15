@@ -58,13 +58,13 @@ export const stopScripts = () => { for (const c of live) killGroup(c); live.clea
 export const liveScripts = () => live.size;
 
 /** One check: re-inspect, compare with the sha256 pinned at launch, run with argv (no shell), no stdin and a minimal env. */
-export async function runScript(root: string, ref: ScriptRef, timeoutMs = TIMEOUT_MS): Promise<CheckResult> {
+export async function runScript(root: string, ref: ScriptRef, timeoutMs = TIMEOUT_MS, extraEnv?: Record<string, string>): Promise<CheckResult> {
   const failed = (reason: string, exit?: number, output?: string): CheckResult => ({ ok: true, remote: "failed", reason, exit, output });
   const info = await inspectScript(root, ref.script);
   if (!info.ok) return failed(`${info.error} The step cannot continue.`);
   if (ref.sha256 && info.sha256 !== ref.sha256) return failed(`Script "${ref.script}" changed since launch (pinned sha256 ${ref.sha256.slice(0, 12)}…, now ${info.sha256.slice(0, 12)}…). Launch a new flow to use the new version.`);
   return new Promise((resolve) => {
-    const child = spawnProcess(join(root, info.path), ref.args, { cwd: root, env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", HOME: homedir() }, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+    const child = spawnProcess(join(root, info.path), ref.args, { cwd: root, env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", HOME: homedir(), ...extraEnv }, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
     live.add(child);
     let out = "";
     let timedOut = false;

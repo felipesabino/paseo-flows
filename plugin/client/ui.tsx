@@ -8,6 +8,7 @@ import { Pressable, Text, View, type TextStyle, type ViewStyle } from "react-nat
 import type { Flow, TaskStatus } from "../shared/domain";
 import { holdsSlot } from "../shared/domain";
 import { ActRpc, type Snapshot, type UserAction } from "../shared/rpc";
+import { isConnectionLost } from "./connection";
 
 export type Ui = { theme: PluginTheme; compact: boolean; snap: Snapshot };
 export const UiContext = createContext<Ui | null>(null);
@@ -131,7 +132,8 @@ export function useAct() {
   const act = useRpc(ActRpc);
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  // A click that cannot reach the daemon is kept and resent with the same key; the server drops a repeated key.
+  // A click lost to a dropped daemon connection is kept and resent with the same key; the server drops a repeated key.
+  // Any other error shows at once.
   // shortcut: the pending click lives in this component and is lost if it unmounts; persist it if that matters.
   const run = async (a: ActInput) => {
     const action = { ...a, key: newKey() } as UserAction;
@@ -143,7 +145,8 @@ export function useAct() {
           const r = await act(action);
           setErr(r.rejected);
           return !r.rejected;
-        } catch {
+        } catch (e) {
+          if (!isConnectionLost(e)) { setErr(e instanceof Error ? e.message : String(e)); return false; }
           if (Date.now() + wait > until) { setErr(NOT_SENT); return false; }
           setErr(PENDING);
           await new Promise((res) => setTimeout(res, wait));

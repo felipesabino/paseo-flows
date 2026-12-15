@@ -181,6 +181,20 @@ export class FlowsRuntime {
     return { flowId };
   }
 
+  /** Starts a drafted next flow-plan in a new flow, reusing the parent flow's origin and running all launch checks. */
+  async startNextFlow(fromFlowId: string, plan: Plan) {
+    const parent = this.store.state.flows[fromFlowId];
+    if (!parent) return { rejected: `Unknown flow ${fromFlowId}.` };
+    const draftId = `draft-${randomUUID().slice(0, 8)}`;
+    this.store.saveDraft({ id: draftId, origin: parent.origin, goal: plan.goal, status: "proposed", plan, created: minutes() });
+    const res = await this.launch(draftId, plan);
+    if (res.rejected) {
+      this.store.deleteDraft(draftId);
+      this.changed();
+    }
+    return res;
+  }
+
   /** The host's providers, and each one's models. Dry run: the fixed catalog. */
   async catalog(): Promise<CatalogView> {
     if (this.dry) return DRY_CATALOG;

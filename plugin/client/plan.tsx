@@ -5,7 +5,7 @@ import { View } from "react-native";
 import type { Plan } from "../shared/domain";
 import { DeleteDraftRpc, type DraftView, LaunchRpc, type ScriptView, ScriptsRpc } from "../shared/rpc";
 import { finalPlan } from "./plan-model";
-import { admitPlan, hostCaps, LATEST, MANAGED_LAUNCHES, TEMPLATES, TemplateRefusal } from "../shared/templates";
+import { admitPlan, hostCaps, LATEST, MANAGED_LAUNCHES, TEMPLATES, TemplateRefusal, VALIDATION_WALKTHROUGH } from "../shared/templates";
 import { latestProfiles } from "../shared/profiles";
 import { isEnabled } from "../shared/domain";
 import { seatMode } from "../shared/modes";
@@ -93,10 +93,11 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
       <Card testID="plan-template">
         <T bold>Template</T>
         <Row>
-          {(["research", "arena", "interrogate"] as const).map((k) => <Btn key={k} small role="radio" label={k === "research" ? "Research (as proposed)" : k === "arena" ? `Arena (${LATEST.arena})` : `Interrogate (${LATEST.interrogate})`} selected={kind === k} onPress={() => pickTemplate(k)} testID={`template-${k}`} />)}
+          {(["research", "arena", "interrogate", "decision"] as const).map((k) => <Btn key={k} small role="radio" label={k === "research" ? "Research (as proposed)" : k === "arena" ? `Arena (${LATEST.arena})` : k === "interrogate" ? `Interrogate (${LATEST.interrogate})` : `Decision (${LATEST.decision})`} selected={kind === k} onPress={() => pickTemplate(k)} testID={`template-${k}`} />)}
         </Row>
         <T size="sm" muted>{kind === "arena" ? "Candidates do the same task in separate copies, a judge compares them by blind label, you pick the winner, and a separate seat verifies it."
           : kind === "interrogate" ? "Reviewers try to break the work under different hypotheses in disposable copies; one seat reruns every finding on a clean copy. No fixes: a fix needs a new task."
+          : kind === "decision" ? `Work seat, an acceptance seat that drafts a next flow-plan for different-goal follow-ups, and an end-of-flow decision gate linking ${VALIDATION_WALKTHROUGH} with selectable outcomes.`
           : "The plan the origin chat proposed."}</T>
         {plan.roles?.length ? <T size="sm" muted>{`Pinned roles: ${plan.roles.map((r) => `${r.id}@v${r.v}`).join(", ")}`}</T> : null}
       </Card>
@@ -109,7 +110,7 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
       <Card>
         <T bold>{`Seats · ${active.length} of ${seats.length} active · edits change the draft only`}</T>
         {plan.nodes.map((n) => n.kind === "adapter" ? null : n.kind !== "seat" ? (
-          <T key={n.id} muted>{`${n.id} · ${n.kind} · ${n.task}${out.nodes.find((x) => x.id === n.id)?.needs.length ? ` · after ${out.nodes.find((x) => x.id === n.id)!.needs.join(", ")}` : ""}`}</T>
+          <T key={n.id} muted>{`${n.id} · ${n.kind} · ${n.task}${n.select?.length ? ` · options: ${n.select.join(", ")}` : ""}${out.nodes.find((x) => x.id === n.id)?.needs.length ? ` · after ${out.nodes.find((x) => x.id === n.id)!.needs.join(", ")}` : ""}`}</T>
         ) : (
           <Card key={n.id} testID={`plan-seat-${n.id}`}>
             <Row style={{ justifyContent: "space-between" }}>

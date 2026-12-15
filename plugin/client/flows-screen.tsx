@@ -9,7 +9,9 @@ import { FlowGraph, StepList } from "./graph";
 import { Inbox, inboxCount as countInbox } from "./inbox";
 import { Inspector } from "./inspector";
 import { mergeBasis, readyToMerge } from "../shared/delivery";
+import { findNextFlowPlan } from "../shared/report";
 import { MergePanel, usePreview } from "./merge";
+import { NextFlowCard } from "./next-flow";
 import { PlanPreview } from "./plan";
 import { ArenaPanel, InterrogatePanel } from "./arena";
 import { Profiles } from "./profiles";
@@ -65,6 +67,7 @@ export function FlowsScreen({ theme, layout, params, navigation, host }: PluginS
               {draft ? <PlanPreview key={draft.id} draft={draft} onLaunched={(id) => pick(`flow:${id}`)} onDeleted={() => setSel(undefined)} /> : null}
               {flow ? (
                 <FlowView key={flow.id} f={flow} node={node} setNode={setNode} navigation={navigation} onGoInbox={() => setTab("inbox")}
+                  onStartedFlow={(id) => pick(`flow:${id}`)}
                   mergeId={mergeFor?.flowId === flow.id ? mergeFor.mergeId : undefined} setMergeId={(id) => setMergeFor(id ? { flowId: flow.id, mergeId: id } : undefined)} />
               ) : null}
               {!flow && !draft ? <T muted>No flow yet. Run /flow in a chat to plan one{snap.dry ? ", or press New demo flow" : ""}.</T> : null}
@@ -149,7 +152,7 @@ function FlowBar({ f }: { f: Flow }) {
   );
 }
 
-function FlowView({ f, node, setNode, navigation, onGoInbox, mergeId, setMergeId }: { f: Flow; node?: string; setNode: (id?: string) => void; navigation: PluginScreenProps["navigation"]; onGoInbox: () => void; mergeId?: string; setMergeId: (id?: string) => void }) {
+function FlowView({ f, node, setNode, navigation, onGoInbox, onStartedFlow, mergeId, setMergeId }: { f: Flow; node?: string; setNode: (id?: string) => void; navigation: PluginScreenProps["navigation"]; onGoInbox: () => void; onStartedFlow: (flowId: string) => void; mergeId?: string; setMergeId: (id?: string) => void }) {
   const { compact } = useUi();
   const [view, setView] = useState<"graph" | "list">("graph");
   const [needsOnly, setNeedsOnly] = useState(false);
@@ -157,6 +160,7 @@ function FlowView({ f, node, setNode, navigation, onGoInbox, mergeId, setMergeId
   const preview = usePreview(f, (id) => { setMergeId(id); setStepPanel(false); });
   const ready = Object.keys(mergeBasis(f));
   const needs = Object.values(f.nodes).filter((n) => n.status === "needs_input").length;
+  const handoff = findNextFlowPlan(f);
   // The inbox asks for a merge with an empty id: start the server preview once.
   useEffect(() => { if (mergeId === "") void preview.start(); }, [mergeId]);
   const list = compact || view === "list";
@@ -166,7 +170,7 @@ function FlowView({ f, node, setNode, navigation, onGoInbox, mergeId, setMergeId
   const showMerge = mergeId !== undefined && (!node || stepPanel === false);
   const select = (id?: string) => { setNode(id); setStepPanel(true); };
   const panel = showMerge && mergeId ? <MergePanel f={f} mergeId={mergeId} onPreviewed={(id) => { setMergeId(id); setStepPanel(false); }} onClose={() => setMergeId(undefined)} />
-    : node ? <Inspector key={node} f={f} id={node} navigation={navigation} onGoInbox={onGoInbox} />
+    : node ? <Inspector key={node} f={f} id={node} navigation={navigation} onGoInbox={onGoInbox} onStartedFlow={onStartedFlow} />
     : <T muted>Select a step to see its status, attempts and findings.</T>;
   return (
     <View style={{ gap: 12 }}>
@@ -178,6 +182,7 @@ function FlowView({ f, node, setNode, navigation, onGoInbox, mergeId, setMergeId
         {!ready.length && !showMerge ? <T size="sm" muted>No new findings to merge yet.</T> : null}
       </Row>
       <ErrorText text={preview.err} />
+      {handoff && (showMerge || node !== handoff.nodeId) ? <NextFlowCard f={f} nodeId={handoff.nodeId} plan={handoff.plan} onStartedFlow={onStartedFlow} testID="next-flow-handoff" buttonTestID="start-next-flow" /> : null}
       {f.plan.template?.startsWith("arena@") ? <ArenaPanel f={f} onGoInbox={onGoInbox} /> : f.plan.template?.startsWith("interrogate@") ? <InterrogatePanel f={f} /> : null}
       {/* Stack below 760 px too: beside the 400 px Inspector the graph column would shrink to nothing. */}
       <View onLayout={(e) => setPaneW(e.nativeEvent.layout.width)} style={{ flexDirection: stacked ? "column" : "row", gap: 12, alignItems: "flex-start" }}>

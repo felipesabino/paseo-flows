@@ -45,6 +45,12 @@ export const LaunchRpc = defineRpc({
   input: z.object({ draftId: z.string(), plan: PlanSchema }),
   output: z.object({ flowId: z.string().optional(), rejected: z.string().optional() }),
 });
+/** Starts a next flow-plan drafted by a finished seat in a new flow, reusing the parent flow's origin. */
+export const StartNextFlowRpc = defineRpc({
+  name: "flows.start-next-flow",
+  input: z.object({ fromFlowId: z.string().min(1), plan: PlanSchema }),
+  output: z.object({ flowId: z.string().optional(), rejected: z.string().optional() }),
+});
 /** What the host offers: each provider it configures, with its models. Dry run returns a fixed catalog. */
 export type CatalogView = { dry: boolean; providers: { id: string; models: { id: string; label: string }[]; error?: string }[] };
 export const CatalogRpc = defineRpc({ name: "flows.catalog", input: z.object({}), output: z.custom<CatalogView>((v) => typeof v === "object" && v !== null && "providers" in v) });

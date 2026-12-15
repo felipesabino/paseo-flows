@@ -1,9 +1,10 @@
 // The worker report contract: a seat calls the flow_report tool; a fenced `flow-report` JSON block is the fallback.
 import { z } from "zod";
-import { FindingSchema, PlanNodeSchema, PlanSchema, type Plan, type Profile } from "./domain";
+import { FindingSchema, PlanNodeSchema, PlanSchema, type Flow, type Node, type Plan, type Profile } from "./domain";
+import { NEXT_FLOW_HANDOFF } from "./templates";
 
 export const ReportSchema = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("done"), summary: z.string().min(1).max(2000), findings: z.array(FindingSchema).max(50) }),
+  z.object({ status: z.literal("done"), summary: z.string().min(1).max(6000), findings: z.array(FindingSchema).max(50) }),
   z.object({ status: z.literal("question"), question: z.string().min(1).max(1000), options: z.array(z.string().min(1).max(200)).max(6).default([]), multi: z.boolean().default(false) }),
   z.object({ status: z.literal("failed"), reason: z.string().min(1).max(1000) }),
 ]);
@@ -57,7 +58,7 @@ export const planContract = (goal: string, profiles: Pick<Profile, "id" | "role"
   "Use only these profiles:",
   ...profiles.map(profileLine),
   "Aim for finished work, not a first draft: the plan should end with nothing left for this chat to do by hand.",
-  "End the plan with one acceptance seat that needs every other step: lead if listed, else a review profile. Its task: compare the evidence with the plan's done, opening each screenshot from its branch (git show <branch>:<path>), then report what is complete, what is missing, and each open decision with a recommendation.",
+  `End the plan with one acceptance seat that needs every other step: lead if listed, else a review profile. Its task: compare the evidence with the plan's done, opening each screenshot from its branch (git show <branch>:<path>), then report what is complete, what is missing, and each open decision with a recommendation. ${NEXT_FLOW_HANDOFF}`,
   "A seat that checks one other seat's work starts from that seat's branch. When a step needs a running app, tell it to reuse the method an earlier step reported.",
   "Reply with exactly one fenced block tagged flow-plan that holds JSON, for example:",
   "```flow-plan",
@@ -72,6 +73,49 @@ export function parsePlan(text: string | null | undefined): { ok: true; plan: Pl
   try { json = JSON.parse(blocks[blocks.length - 1][1]); } catch { return { ok: false, error: "The flow-plan block is not valid JSON." }; }
   const r = PlanSchema.safeParse(json);
   return r.success ? { ok: true, plan: r.data } : { ok: false, error: `The flow-plan block is invalid: ${r.error.issues[0]?.path.join(".")} ${r.error.issues[0]?.message}` };
+}
+
+const PLAN_BLOCK_RE = /```flow-plan\s*\n[\s\S]*?```/g;
+
+/** Parses an optional next flow-plan block from a seat report. Returns null when no block is present. */
+export function parseNextPlan(text: string | null | undefined): { ok: true; plan: Plan } | { ok: false; error: string } | null {
+  if (!text || !/```flow-plan\s*\n[\s\S]*?```/.test(text)) return null;
+  return parsePlan(text);
+}
+
+/** Strips fenced flow-plan blocks from prose so the UI can show the parsed draft card cleanly. */
+export function stripPlanBlocks(text: string): string {
+  return text.replace(PLAN_BLOCK_RE, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export type NextPlanResult =
+  | { status: "none" }
+  | { status: "valid"; plan: Plan; source: "summary" | "finding"; findingId?: string }
+  | { status: "invalid"; error: string; source: "summary" | "finding"; findingId?: string };
+
+/** Extracts a next flow-plan draft from a seat's summary or findings. */
+export function nextPlanFromNode(n: Pick<Node, "summary" | "findings"> | undefined): NextPlanResult {
+  if (!n) return { status: "none" };
+  const fromSummary = parseNextPlan(n.summary);
+  if (fromSummary) return fromSummary.ok ? { status: "valid", plan: fromSummary.plan, source: "summary" } : { status: "invalid", error: fromSummary.error, source: "summary" };
+  for (const f of [...(n.findings ?? [])].reverse()) {
+    const fromClaim = parseNextPlan(f.claim);
+    if (fromClaim) return fromClaim.ok ? { status: "valid", plan: fromClaim.plan, source: "finding", findingId: f.id } : { status: "invalid", error: fromClaim.error, source: "finding", findingId: f.id };
+    const fromLimits = parseNextPlan(f.limits);
+    if (fromLimits) return fromLimits.ok ? { status: "valid", plan: fromLimits.plan, source: "finding", findingId: f.id } : { status: "invalid", error: fromLimits.error, source: "finding", findingId: f.id };
+  }
+  return { status: "none" };
+}
+
+/** Finds the latest valid next flow-plan draft across done seats of a flow (reverse topological order). */
+export function findNextFlowPlan(f: Flow): { nodeId: string; plan: Plan } | undefined {
+  for (const id of [...f.order].reverse()) {
+    const n = f.nodes[id];
+    if (!n || n.spec.kind !== "seat" || n.status !== "done") continue;
+    const r = nextPlanFromNode(n);
+    if (r.status === "valid") return { nodeId: id, plan: r.plan };
+  }
+  return undefined;
 }
 
 /** An origin chat sends feedback back into its flow (shared/delivery.ts continueHint): follow up, fork or add seats. */

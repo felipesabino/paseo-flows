@@ -116,15 +116,19 @@ export class FlowsRuntime {
     return { applied: r.applied || !!r.duplicate, rejected: r.rejected };
   }
 
-  async requestPlan(origin: Origin, goal: string, template: keyof typeof DEMO_PLANS = "research") {
-    if (this.dry) return this.devSeed(origin, goal, template);
+  /** No `agentId` (/flow-new from a fresh session): a new planner chat in the workspace becomes the origin. */
+  async requestPlan(input: Omit<Origin, "agentId" | "cwd"> & { agentId?: string }, goal: string, template: keyof typeof DEMO_PLANS = "research") {
+    if (this.dry) return this.devSeed({ ...input, agentId: input.agentId ?? "" }, goal, template);
+    const id = `draft-${randomUUID().slice(0, 8)}`;
+    const contract = planContract(goal, latestProfiles(this.store.profiles()).filter(isEnabled));
+    const agentId = input.agentId ?? (await this.paseo!.workspaces.ref(input.workspaceId).agents.create({ config: { provider: "claude" }, title: "Flow planner", idempotencyKey: `${id}/planner` })).id;
+    const origin = { ...input, agentId };
     const cwd = await workspaceDir(this.paseo!, origin.workspaceId, origin.agentId);
-    const draft = { id: `draft-${randomUUID().slice(0, 8)}`, origin: { ...origin, ...(cwd ? { cwd } : {}) }, goal, status: "requested" as const, created: minutes() };
-    this.store.saveDraft(draft);
-    const profiles = latestProfiles(this.store.profiles()).filter(isEnabled);
-    await this.paseo!.agents.ref(origin.agentId).send(planContract(goal, profiles), { activeTurnBehavior: "queue" });
+    // The draft is saved before the contract is sent, so the planner's first turn finds it.
+    this.store.saveDraft({ id, origin: { ...origin, ...(cwd ? { cwd } : {}) }, goal, status: "requested", created: minutes() });
+    await this.paseo!.agents.ref(agentId).send(contract, { activeTurnBehavior: "queue" });
     this.changed();
-    return { draftId: draft.id };
+    return { draftId: id };
   }
 
   /** A script in the origin workspace, checked (dry run: a stand-in, never read). */

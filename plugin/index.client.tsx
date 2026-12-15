@@ -21,6 +21,19 @@ export default function contribute(client: PluginClientContext) {
         openScreen({ screenId: "flows", params: { draftId } });
       },
     }),
+    // Paseo hides agent commands in a fresh (draft) chat; this one starts a planner chat instead.
+    client.addSlashCommand({
+      name: "flow-new",
+      description: "Start a new planner chat that proposes a Flows plan",
+      argumentHint: "<goal>",
+      context: "workspace",
+      onSubmit: async ({ workspace, args, rpc, openScreen }) => {
+        const goal = args.trim();
+        if (!goal) throw new Error("Name the goal: /flow-new <goal>");
+        const { draftId } = await rpc(RequestPlanRpc, { origin: { hostId: workspace.hostId, workspaceId: workspace.id }, goal });
+        openScreen({ screenId: "flows", params: { draftId } });
+      },
+    }),
   ];
   return () => off.forEach((f) => f());
 }

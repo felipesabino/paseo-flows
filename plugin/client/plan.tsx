@@ -1,5 +1,5 @@
 // Plan preview for a draft: edit tasks, profiles, max at once; remove or restore branches; launch.
-import { useRpc } from "@getpaseo/plugin/client";
+import { useAgent, useRpc } from "@getpaseo/plugin/client";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import type { Plan } from "../shared/domain";
@@ -8,6 +8,7 @@ import { finalPlan } from "./plan-model";
 import { admitPlan, hostCaps, LATEST, MANAGED_LAUNCHES, TEMPLATES, TemplateRefusal } from "../shared/templates";
 import { latestProfiles } from "../shared/profiles";
 import { isEnabled } from "../shared/domain";
+import { seatMode } from "../shared/modes";
 import { Btn, Card, ErrorText, Field, Outgoing, Row, T, useUi } from "./ui";
 
 
@@ -66,6 +67,8 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
   const [busy, setBusy] = useState(false);
   // Disabled profiles are not offered; a seat already on one is refused by the plan check.
   const profiles = latestProfiles(snap.profiles).filter(isEnabled).map((p) => p.id);
+  const origin = useAgent(draft.origin.agentId, (a) => ({ provider: a.provider, modeId: a.currentModeId }), (x, y) => x?.provider === y?.provider && x?.modeId === y?.modeId);
+  const seatProfile = (id: string) => latestProfiles(snap.profiles).find((p) => p.id === id);
   // Arena candidates share one brief: a task edit applies to all of them.
   const group = (id: string) => plan.nodes.find((n) => n.id === id)?.group;
   const edit = (id: string, patch: Partial<Plan["nodes"][number]>) => setPlan({ ...plan, nodes: plan.nodes.map((n) => (n.id === id ? { ...n, ...patch } : patch.task != null && n.group === "candidates" && group(id) === "candidates" ? { ...n, task: patch.task } : n)) });
@@ -120,6 +123,8 @@ function Editor({ draft, plan: initial, onLaunched }: { draft: DraftView; plan: 
                 {n.done ? <T size="sm" muted>{`Step done when: ${n.done}`}</T> : null}
                 <T size="sm" muted>Profile</T>
                 <Row>{profiles.map((p) => <Btn key={p} small role="radio" a11y={`${n.id} profile ${p}`} label={p} selected={n.profile === p} onPress={() => edit(n.id, { profile: p })} />)}</Row>
+                <T size="sm" muted>{`Permissions: ${seatMode(origin ?? undefined, seatProfile(n.profile ?? "")?.provider ?? "").text}`}</T>
+                {seatProfile(n.profile ?? "")?.access === "webAndOwnReports" ? <T size="sm" muted>Web: pre-approved (web search and web fetch)</T> : null}
               </>
             )}
           </Card>

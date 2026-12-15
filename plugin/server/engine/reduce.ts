@@ -77,6 +77,7 @@ export function reduce(prev: EngineState, ev: EngineEvent): StepResult {
       const a = f.attempts[ev.attemptId];
       if (!a) return reject(`Unknown attempt ${ev.attemptId}.`);
       a.agentId = ev.agentId;
+      if (ev.mode) a.mode = ev.mode;
       const n = f.nodes[a.nodeId];
       if (n.status === "launching") setStatus(n, "running");
       break;

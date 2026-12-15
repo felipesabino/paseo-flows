@@ -10,6 +10,7 @@ import { runScript } from "./scripts";
 import { blindDiffSection } from "./blind-diff";
 import { branchFor, hideModel } from "../shared/templates";
 import { deleteSeatBranches } from "./seat-branches";
+import { preapprovedFor, seatMode } from "../shared/modes";
 
 /** A stable UUID per operation, so a send can be found in the timeline after a lost receipt. */
 export function messageIdFor(opKey: string) {
@@ -38,18 +39,30 @@ export class PaseoAdapter implements Adapter {
     try {
       const workspaceId = cmd.isolation ? await this.seatCopy(cmd, o.cwd!) : o.workspaceId;
       const diffs = cmd.blindDiffs?.length && o.cwd ? `${await blindDiffSection(o.cwd, cmd.blindDiffs.map((d) => ({ label: d.label, branch: branchFor(d.key) })))}\n\n` : "";
+      const mode = seatMode(await this.originMode(o.agentId), p.provider);
       const a = await this.paseo.workspaces.ref(workspaceId).agents.create({
-        // Pre-approves only the plugin's own report tool; every other tool still asks. Claude names it mcp__paseo__flow_report (seen live).
-        config: { provider: p.model ? `${p.provider}/${p.model}` : p.provider, toolPolicy: { preapproved: [{ kind: "mcp", server: "paseo", tool: REPORT_TOOL }, { kind: "tool", name: REPORT_TOOL }] } },
+        // Pre-approves the report tool (Claude names it mcp__paseo__flow_report, seen live) and, for web seats, web search and fetch.
+        config: { provider: p.model ? `${p.provider}/${p.model}` : p.provider, ...(mode.modeId ? { modeId: mode.modeId } : {}), toolPolicy: { preapproved: preapprovedFor(p.access, REPORT_TOOL) } },
         ...(o.agentId ? { parent: o.agentId } : {}), // a flow made without an origin chat has no parent
         title: `${cmd.attemptId} · ${p.id}`,
         metadata: cmd.metadata,
         prompt: `${cmd.brief}\n\n${diffs}${cmd.isolation ? `${COPY_RULES}\n\n` : ""}${REPORT_CONTRACT}`,
         idempotencyKey: cmd.isolation ? `${cmd.opKey}/agent` : cmd.opKey, // the copy's workspace holds the opKey itself
       });
-      return { agentId: a.id };
+      return { agentId: a.id, mode: mode.text };
     } catch (e) {
       throw definite(e) ? new DefiniteFailure(String(e instanceof Error ? e.message : e)) : e;
+    }
+  }
+
+  /** The origin chat's provider and current mode. Unreadable → undefined, so the seat gets the provider default. */
+  private async originMode(agentId: string) {
+    if (!agentId) return undefined;
+    try {
+      const a = (await this.paseo.agents.ref(agentId).refresh())?.agent;
+      return a ? { provider: a.provider, modeId: a.currentModeId } : undefined;
+    } catch {
+      return undefined;
     }
   }
 

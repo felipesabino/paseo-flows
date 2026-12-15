@@ -146,6 +146,8 @@ export type Attempt = {
   /** How the turn reported: the flow_report tool, or the fenced block fallback. */
   reportVia?: "tool" | "block";
   usage?: Usage;
+  /** The seat's permission mode at launch and why (shared/modes.ts). Absent in logs written before it existed. */
+  mode?: string;
 };
 
 export type Artifact = { uri: string; digest: string; rev: number };
@@ -287,7 +289,7 @@ export type EngineEvent =
   | E<"flow.paused", {}>
   | E<"flow.resumed", {}>
   | E<"flow.cancelled", {}>
-  | E<"attempt.launched", { attemptId: string; agentId: string }>
+  | E<"attempt.launched", { attemptId: string; agentId: string; mode?: string }>
   | E<"attempt.launch_failed", { attemptId: string; error: string }>
   | E<"op.uncertain", { opKey: string; note: string }>
   | E<"op.failed", { opKey: string; error: string }>

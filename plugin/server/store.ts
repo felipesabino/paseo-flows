@@ -15,6 +15,8 @@ const MIGRATIONS = [
   `CREATE TABLE drafts (id TEXT PRIMARY KEY, origin TEXT NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, plan TEXT, error TEXT, created REAL NOT NULL);
    CREATE TABLE profiles (id TEXT NOT NULL, v INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (id, v));`,
   `CREATE TABLE tool_reports (agent_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, body TEXT NOT NULL);`,
+  // Data only: profile rows gain an explicit name (the id) and enabled flag. Events are never rewritten; absent fields still mean the same.
+  `UPDATE profiles SET body = json_set(body, '$.name', json_extract(body, '$.id'), '$.enabled', json('true')) WHERE json_extract(body, '$.name') IS NULL;`,
 ];
 
 /** A plan the origin chat was asked for, then proposed. Launching it creates a flow. */

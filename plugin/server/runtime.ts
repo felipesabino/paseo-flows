@@ -6,9 +6,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { execCommand, type PluginHookEvents } from "@getpaseo/plugin/server";
 import type { EngineEvent, Origin, Plan, Profile, TurnUsage } from "../shared/domain";
-import { openPermissions, SCRIPTS_DIR } from "../shared/domain";
+import { isEnabled, openPermissions, SCRIPTS_DIR } from "../shared/domain";
 import { parsePlan, parseReport, planContract, ReportSchema } from "../shared/report";
-import type { Snapshot, UserAction } from "../shared/rpc";
+import type { CatalogView, Snapshot, UserAction } from "../shared/rpc";
+import { checkDraft, disableRefusal, enableRefusal, type HostCatalog, latestProfiles } from "../shared/profiles";
 import type { Adapter } from "./engine/runner";
 import { Runner } from "./engine/runner";
 import type { Report } from "../shared/report";
@@ -22,13 +23,21 @@ import { admitPlan, blinded, hostCaps } from "../shared/templates";
 
 /** Default profiles from handoff contract 3. Saving one creates a new version. */
 const SEED: Omit<Profile, "v">[] = [
-  { id: "buyer", provider: "codex", role: "research", access: "webAndOwnReports" },
-  { id: "analyst", provider: "claude", role: "research", access: "webAndOwnReports" },
-  { id: "builder", provider: "claude", role: "implementation", access: "isolatedWorktree" },
-  { id: "challenger", provider: "codex", role: "review", access: "disposableTestCopy" },
-  { id: "verifier", provider: "claude", role: "verification", access: "disposableTestCopy" },
-  { id: "lead", provider: "claude", role: "synthesis", access: "reports" },
+  { id: "buyer", name: "Buyer", provider: "codex", role: "research", access: "webAndOwnReports" },
+  { id: "analyst", name: "Analyst", provider: "claude", role: "research", access: "webAndOwnReports" },
+  { id: "builder", name: "Builder", provider: "claude", role: "implementation", access: "isolatedWorktree" },
+  { id: "challenger", name: "Challenger", provider: "codex", role: "review", access: "disposableTestCopy" },
+  { id: "verifier", name: "Verifier", provider: "claude", role: "verification", access: "disposableTestCopy" },
+  { id: "lead", name: "Lead", provider: "claude", role: "synthesis", access: "reports" },
 ];
+/** Dry run: the host's providers and models are fixed, so the screens and the walkthroughs are deterministic. */
+const DRY_CATALOG: CatalogView = {
+  dry: true,
+  providers: [
+    { id: "claude", models: [{ id: "claude-haiku-5-5", label: "Claude Haiku 5.5" }, { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }] },
+    { id: "codex", models: [{ id: "gpt-6-luna", label: "GPT-6 Luna" }] },
+  ],
+};
 
 const minutes = () => Date.now() / 60000;
 const TICK_MS = 30_000;
@@ -110,7 +119,7 @@ export class FlowsRuntime {
     const cwd = await workspaceDir(this.paseo!, origin.workspaceId, origin.agentId);
     const draft = { id: `draft-${randomUUID().slice(0, 8)}`, origin: { ...origin, ...(cwd ? { cwd } : {}) }, goal, status: "requested" as const, created: minutes() };
     this.store.saveDraft(draft);
-    const profiles = [...new Set(this.store.profiles().map((p) => p.id))];
+    const profiles = latestProfiles(this.store.profiles()).filter(isEnabled).map((p) => p.id);
     await this.paseo!.agents.ref(origin.agentId).send(planContract(goal, profiles), { activeTurnBehavior: "queue" });
     this.changed();
     return { draftId: draft.id };
@@ -158,10 +167,51 @@ export class FlowsRuntime {
     return { flowId };
   }
 
-  saveProfile(p: Omit<Profile, "v">) {
-    const saved = this.store.saveProfile(p);
+  /** The host's providers, and each one's models. Dry run: the fixed catalog. */
+  async catalog(): Promise<CatalogView> {
+    if (this.dry) return DRY_CATALOG;
+    const available = await this.paseo!.providers.listAvailable();
+    const providers = await Promise.all(available.providers.filter((p) => p.available).map(async (p) => {
+      const m = await this.paseo!.providers.listModels(p.provider as never);
+      return { id: p.provider, models: (m.models ?? []).filter((x) => x.isSelectable !== false).map((x) => ({ id: x.id, label: x.label })), ...(m.error ? { error: m.error } : {}) };
+    }));
+    return { dry: false, providers };
+  }
+
+  /** The catalog as the profile checks read it: ids only. */
+  private async hostCatalog(): Promise<HostCatalog> {
+    const c = await this.catalog();
+    return { providers: c.providers.map((p) => ({ id: p.id, models: p.models.map((m) => m.id) })) };
+  }
+
+  /** Add (a new id) or update (a new version of an existing id). Every refusal names what to change. */
+  async saveProfile(input: unknown, mode: "add" | "update") {
+    const profiles = this.store.profiles();
+    const r = checkDraft(input, await this.hostCatalog(), profiles, mode);
+    if (!r.ok) return { rejected: r.errors.join(" ") };
+    const latest = latestProfiles(profiles).find((p) => p.id === r.draft.id);
+    // Saving keeps the enabled state of the version it replaces: a disabled profile stays disabled until enabled.
+    const profile = this.store.saveProfile({ ...r.draft, enabled: latest ? isEnabled(latest) : true });
     this.changed();
-    return saved;
+    return { profile };
+  }
+
+  /** Disable or enable: a new version with the flag changed, so flows that pinned the old version keep it. */
+  async setProfileEnabled(id: string, enabled: boolean) {
+    const latest = latestProfiles(this.store.profiles()).find((p) => p.id === id);
+    if (!latest) return { rejected: `Profile "${id}" does not exist.` };
+    if (enabled) {
+      const why = enableRefusal(latest, await this.hostCatalog());
+      if (why) return { rejected: why };
+    } else {
+      if (!isEnabled(latest)) return { rejected: `Profile "${id}" is already disabled.` };
+      const why = disableRefusal(id, Object.values(this.store.state.flows));
+      if (why) return { rejected: why };
+    }
+    const { v: _version, ...rest } = latest;
+    const profile = this.store.saveProfile({ ...rest, enabled });
+    this.changed();
+    return { profile };
   }
 
   /** agent.turn.after: turn a worker's final message into an engine event; an origin's into a proposed plan. */

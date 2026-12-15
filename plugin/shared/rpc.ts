@@ -44,7 +44,15 @@ export const LaunchRpc = defineRpc({
   input: z.object({ draftId: z.string(), plan: PlanSchema }),
   output: z.object({ flowId: z.string().optional(), rejected: z.string().optional() }),
 });
-export const SaveProfileRpc = defineRpc({ name: "flows.save-profile", input: ProfileSchema.omit({ v: true }), output: ProfileSchema });
+/** What the host offers: each provider it configures, with its models. Dry run returns a fixed catalog. */
+export type CatalogView = { dry: boolean; providers: { id: string; models: { id: string; label: string }[]; error?: string }[] };
+export const CatalogRpc = defineRpc({ name: "flows.catalog", input: z.object({}), output: z.custom<CatalogView>((v) => typeof v === "object" && v !== null && "providers" in v) });
+/** A profile save answers with the saved version, or every reason it was refused. Input is checked by the daemon (shared/profiles.ts). */
+const ProfileResult = z.object({ profile: ProfileSchema.optional(), rejected: z.string().optional() });
+export const AddProfileRpc = defineRpc({ name: "flows.add-profile", input: z.unknown(), output: ProfileResult });
+export const SaveProfileRpc = defineRpc({ name: "flows.save-profile", input: z.unknown(), output: ProfileResult });
+/** Disable or enable: a new version with the flag changed. Refused while a live flow has an open seat on a disabled profile. */
+export const SetProfileEnabledRpc = defineRpc({ name: "flows.set-profile-enabled", input: z.object({ id: z.string().min(1).max(40), enabled: z.boolean() }), output: ProfileResult });
 
 /** Dry run only: play a worker turn ending with this report. Refused when agents are live. */
 export const DevTurnRpc = defineRpc({ name: "flows.dev-turn", input: z.object({ flowId: z.string(), nodeId: z.string(), report: ReportSchema }), output: z.object({ applied: z.boolean(), rejected: z.string().optional() }) });

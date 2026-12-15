@@ -4,7 +4,7 @@ import { probeEnabled, startProbe } from "./server/probe";
 import { FlowsRuntime } from "./server/runtime";
 import { log } from "./server/log";
 import { REPORT_TOOL, ReportToolInput } from "./shared/report";
-import { ActRpc, DeleteDraftRpc, DevCheckRpc, ScriptsRpc, DevPermissionRpc, DevTurnRpc, LaunchRpc, RequestPlanRpc, SaveProfileRpc, SnapshotRpc, WatchSub } from "./shared/rpc";
+import { ActRpc, AddProfileRpc, CatalogRpc, DeleteDraftRpc, DevCheckRpc, ScriptsRpc, DevPermissionRpc, DevTurnRpc, LaunchRpc, RequestPlanRpc, SaveProfileRpc, SetProfileEnabledRpc, SnapshotRpc, WatchSub } from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
   const rt = new FlowsRuntime();
@@ -18,7 +18,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(ActRpc, async (input, { paseo }) => (attach(paseo), rt.act(input)));
   server.handle(RequestPlanRpc, async (input, { paseo }) => (attach(paseo), rt.requestPlan(input.origin, input.goal, input.template)));
   server.handle(LaunchRpc, async (input, { paseo }) => (attach(paseo), rt.launch(input.draftId, input.plan)));
-  server.handle(SaveProfileRpc, async (input, { paseo }) => (attach(paseo), rt.saveProfile(input)));
+  server.handle(CatalogRpc, async (_i, { paseo }) => (attach(paseo), rt.catalog()));
+  server.handle(AddProfileRpc, async (input, { paseo }) => (attach(paseo), rt.saveProfile(input, "add")));
+  server.handle(SaveProfileRpc, async (input, { paseo }) => (attach(paseo), rt.saveProfile(input, "update")));
+  server.handle(SetProfileEnabledRpc, async (input, { paseo }) => (attach(paseo), rt.setProfileEnabled(input.id, input.enabled)));
   server.handle(DevTurnRpc, async (input, { paseo }) => (attach(paseo), rt.devTurn(input.flowId, input.nodeId, input.report)));
   server.handle(DevPermissionRpc, async (input, { paseo }) => (attach(paseo), rt.devPermission(input.flowId, input.nodeId)));
   server.handle(DevCheckRpc, async (input, { paseo }) => (attach(paseo), rt.devCheck(input.flowId, input.waitId, input.result)));

@@ -1,6 +1,7 @@
 // Arena and Interrogate as versioned plan generators. They emit ordinary plan nodes (seats, joins, gates); the engine
 // knows no template. Roles are pinned "id@vN" in the plan, so a running flow never changes under you.
 import type { Capability, Flow, Plan, PlanNode, Profile, Role } from "./domain";
+import { pickProfile } from "./profiles";
 
 /** The operator's launch cap. A plan (and so the origin chat that proposes it) cannot raise it. Handoff: limits.managedLaunches. */
 export const MANAGED_LAUNCHES = 12;
@@ -26,6 +27,8 @@ export type TemplateInput = {
   seed: string;
   /** Arena: one profile per candidate; Interrogate: one profile per reviewer. */
   seats?: string[];
+  /** The host's profiles. Given, the default seats fall back to the first enabled profile with the needed access (or refuse). */
+  profiles?: Profile[];
   judge?: string;
   verifier?: string;
   rubric?: string[];
@@ -33,6 +36,28 @@ export type TemplateInput = {
   /** A new brief for a role: pinned as the next version ("judge@v2"). */
   overrides?: Partial<Record<keyof typeof ROLES, Partial<Pick<Role, "brief" | "requires" | "pstack">>>>;
 };
+
+/** A template cannot be built: no enabled profile has the access the seat needs. Shown in the plan preview, not a crash. */
+export class TemplateRefusal extends Error {}
+const ISO = ISOLATED_ACCESS;
+/** A judge reads only the candidates' reports, given in its brief: any access but the web. */
+export const JUDGE_ACCESS = ["reports", ...ISO];
+/** Each template's default seats: the wanted profiles, and the access a fallback must have. The Profiles screen shows this table. */
+export const TEMPLATE_DEFAULTS = {
+  "arena@v1": { candidates: { wants: ["builder", "challenger"], access: ISO }, judge: { wants: ["challenger"], access: JUDGE_ACCESS }, verify: { wants: ["verifier"], access: ISO } },
+  "interrogate@v1": { reviewers: { wants: ["challenger", "verifier"], access: ISO }, repro: { wants: ["verifier"], access: ISO } },
+} satisfies Record<string, Record<string, { wants: string[]; access: readonly string[] }>>;
+const A = TEMPLATE_DEFAULTS["arena@v1"], I = TEMPLATE_DEFAULTS["interrogate@v1"];
+
+/** A default seat's profile. Without `profiles` (tests, callers that name their seats) the wanted id is used as it is. */
+function seatProfile(i: TemplateInput, want: string, access?: readonly string[], exclude: string[] = []): string {
+  if (!i.profiles) return want;
+  const r = pickProfile(i.profiles, want, access, exclude);
+  if ("refusal" in r) throw new TemplateRefusal(r.refusal);
+  return r.id;
+}
+/** Default seats for a list of wanted ids, each a different profile when the pool allows it. */
+const defaultSeats = (i: TemplateInput, wants: string[], access?: readonly string[]) => wants.reduce<string[]>((acc, w) => [...acc, seatProfile(i, w, access, acc)], []);
 
 function pinRoles(ids: string[], overrides: TemplateInput["overrides"] = {}) {
   const roles = ids.map((id) => { const o = overrides[id]; return o ? { ...ROLES[id], ...o, v: ROLES[id].v + 1 } : ROLES[id]; });
@@ -48,16 +73,16 @@ export const DEFAULT_RUBRIC = ["Correct on the stated task", "Passes the same ch
 
 /** Arena v1: identical candidates in isolated copies, a judge that sees blind labels, a human selection gate, an independent verifier. */
 function arenaV1(i: TemplateInput): Plan {
-  const seats = i.seats ?? ["builder", "challenger"];
+  const seats = i.seats ?? defaultSeats(i, A.candidates.wants, A.candidates.access);
   const order = seats.map((p, k) => ({ p, h: hash(`${i.seed}:${k}:${p}`) })).sort((a, b) => a.h - b.h).map((x) => x.p);
   const labels = order.map((_, k) => LABELS[k]);
   const { roles, ref } = pinRoles(["candidate", "judge", "verifier"], i.overrides);
   const rubric = i.rubric ?? DEFAULT_RUBRIC;
   const nodes: PlanNode[] = [
     ...order.map((p, k): PlanNode => ({ id: labels[k], kind: "seat", profile: p, role: ref("candidate"), task: i.goal, needs: [], required: false, group: "candidates" })),
-    { id: "judge", kind: "seat", profile: i.judge ?? "challenger", role: ref("judge"), task: `Compare candidates ${labels.join(", ")} on this rubric: ${rubric.join("; ")}. Recommend a base.`, needs: labels, required: true },
+    { id: "judge", kind: "seat", profile: i.judge ?? seatProfile(i, A.judge.wants[0], A.judge.access), role: ref("judge"), task: `Compare candidates ${labels.join(", ")} on this rubric: ${rubric.join("; ")}. Recommend a base.`, needs: labels, required: true },
     { id: "pick", kind: "gate", select: labels, task: "Pick the winning candidate, or no winner", needs: ["judge"], required: true },
-    { id: "verify", kind: "seat", profile: i.verifier ?? "verifier", role: ref("verifier"), task: "Verify the selected candidate independently: rerun its checks in a clean copy", needs: ["pick"], required: true },
+    { id: "verify", kind: "seat", profile: i.verifier ?? seatProfile(i, A.verify.wants[0], A.verify.access), role: ref("verifier"), task: "Verify the selected candidate independently: rerun its checks in a clean copy", needs: ["pick"], required: true },
   ];
   return { ...base, goal: i.goal, done: "A human picked a candidate and a separate seat verified it, or no winner", maxActive: Math.min(8, seats.length), template: "arena@v1", roles, nodes };
 }
@@ -67,12 +92,12 @@ export const DEFAULT_HYPOTHESES = ["It gives a wrong result on an edge input", "
 /** Interrogate v1: reviewers with different failure hypotheses, each in a disposable copy, then one reproducer on a clean copy. No fix step. */
 function interrogateV1(i: TemplateInput): Plan {
   const hyps = i.hypotheses ?? DEFAULT_HYPOTHESES;
-  const seats = i.seats ?? ["challenger", "verifier"];
+  const seats = i.seats ?? defaultSeats(i, I.reviewers.wants, I.reviewers.access);
   const { roles, ref } = pinRoles(["reviewer", "reproducer"], i.overrides);
   const ids = hyps.map((_, k) => `R${k + 1}`);
   const nodes: PlanNode[] = [
     ...hyps.map((h, k): PlanNode => ({ id: ids[k], kind: "seat", profile: seats[k % seats.length], role: ref("reviewer"), task: `${i.goal}\nHypothesis: ${h}`, needs: [], required: false, group: "reviewers" })),
-    { id: "repro", kind: "seat", profile: i.verifier ?? "verifier", role: ref("reproducer"), task: "Rerun every reviewer finding on a clean copy and mark it confirmed, unconfirmed or dismissed", needs: ids, required: true },
+    { id: "repro", kind: "seat", profile: i.verifier ?? seatProfile(i, I.repro.wants[0], I.repro.access), role: ref("reproducer"), task: "Rerun every reviewer finding on a clean copy and mark it confirmed, unconfirmed or dismissed", needs: ids, required: true },
   ];
   return { ...base, goal: i.goal, done: "Every finding is confirmed, unconfirmed or dismissed by a rerun. Fixes need a new task.", maxActive: Math.min(8, hyps.length), template: "interrogate@v1", roles, nodes };
 }

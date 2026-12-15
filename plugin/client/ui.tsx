@@ -121,22 +121,34 @@ export function Outgoing({ text, testID }: { text: string; testID?: string }) {
   return <View testID={testID} style={{ backgroundColor: theme.colors.surface0, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 6, padding: 8 }}><T mono size="sm">{text}</T></View>;
 }
 
-type ActInput = UserAction extends infer A ? (A extends UserAction ? Omit<A, "key"> : never) : never;
+const RETRY_FOR_MS = 2 * 60_000;
+export const PENDING = "Not sent yet: no connection to the daemon. This click is sent once when the connection is back.";
+export const NOT_SENT = "Not sent: no connection for 2 minutes. Click again when the connection is back.";
+
+type ActInput =UserAction extends infer A ? (A extends UserAction ? Omit<A, "key"> : never) : never;
 /** One ActRpc caller per component, with its own inline `rejected` text. */
 export function useAct() {
   const act = useRpc(ActRpc);
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // A click that cannot reach the daemon is kept and resent with the same key; the server drops a repeated key.
+  // shortcut: the pending click lives in this component and is lost if it unmounts; persist it if that matters.
   const run = async (a: ActInput) => {
+    const action = { ...a, key: newKey() } as UserAction;
     setErr(undefined);
     setBusy(true);
     try {
-      const r = await act({ ...a, key: newKey() } as UserAction);
-      if (r.rejected) setErr(r.rejected);
-      return !r.rejected;
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-      return false;
+      for (let wait = 1000, until = Date.now() + RETRY_FOR_MS; ; wait = Math.min(wait * 2, 10_000)) {
+        try {
+          const r = await act(action);
+          setErr(r.rejected);
+          return !r.rejected;
+        } catch {
+          if (Date.now() + wait > until) { setErr(NOT_SENT); return false; }
+          setErr(PENDING);
+          await new Promise((res) => setTimeout(res, wait));
+        }
+      }
     } finally { setBusy(false); }
   };
   return { run, err, busy, setErr };

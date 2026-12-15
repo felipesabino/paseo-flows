@@ -54,16 +54,18 @@ async function open(b) {
       await one.waitStatus("B1", "Running");
     });
 
-    await must("R2. Page 1 goes stale: offline, then the proxy is killed; its Pause click cannot reach the daemon", async () => {
+    await must("R2. Page 1 goes stale: offline, then the proxy is killed; its Pause click is kept as pending, not sent", async () => {
       await one.ctx.setOffline(true);
       execFileSync("pkill", ["-f", "wsproxy.cjs"]);
       await sleep(1000);
       await one.p.getByRole("button", { name: "Pause", exact: true }).click().catch(() => {});
       await sleep(1500);
       ok(sql(`SELECT count(*) FROM events WHERE flow_id='${flowId}' AND type='flow.paused'`) === "0", "a pause reached the daemon while offline");
+      await one.p.getByText(/Not sent yet: no connection/).first().waitFor({ timeout: 10000 });
+      await one.p.screenshot({ path: `${OUT}/step6-pending-click.png`, fullPage: true });
     });
 
-    await must("R3. The proxy restarts; page 2 reports B1 done and pauses the flow while page 1 is still stale", async () => {
+    await must("R3. The proxy restarts; page 2 reports B1 done while page 1 is still stale", async () => {
       spawn("node", [path.join(__dirname, "wsproxy.cjs")], { detached: true, stdio: "ignore" }).unref();
       await sleep(1000);
       two = await open(b);
@@ -71,15 +73,14 @@ async function open(b) {
       await two.id(`step-B1`).first().click();
       await two.id("simulate").getByText("Simulate: Done with 2 findings", { exact: true }).click();
       await two.waitStatus("B1", "Done");
-      await two.p.getByRole("button", { name: "Pause", exact: true }).click();
-      await two.p.getByText("Flow paused").first().waitFor({ timeout: 10000 });
       ok(!(await one.status("B1")).endsWith(", Done"), "page 1 updated while offline");
     });
 
-    await must("R4. Page 1 reconnects without a reload and catches up: B1 Done, flow paused", async () => {
+    await must("R4. Page 1 reconnects without a reload, catches up (B1 Done) and its pending Pause is sent", async () => {
       await one.ctx.setOffline(false);
       await one.waitStatus("B1", "Done", 60000);
       await one.p.getByText("Flow paused").first().waitFor({ timeout: 30000 });
+      ok(!(await one.p.getByText(/Not sent yet: no connection/).count()), "the pending notice stayed after the click was sent");
       await one.p.screenshot({ path: `${OUT}/step6-reconnected.png`, fullPage: true });
     });
 

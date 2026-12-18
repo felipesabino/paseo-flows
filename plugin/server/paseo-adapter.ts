@@ -10,6 +10,7 @@ import { runScript } from "./scripts";
 import { blindDiffSection } from "./blind-diff";
 import { branchFor, hideModel } from "../shared/templates";
 import { deleteSeatBranches } from "./seat-branches";
+import { type ExecItem, executionOf } from "../shared/execution";
 import { keepPictures, type Picture } from "./pictures";
 import { preapprovedFor, seatMode } from "../shared/modes";
 
@@ -204,4 +205,19 @@ export async function lastTurnUsage(paseo: PaseoApi, agentId: string): Promise<T
   const u = (await paseo.agents.ref(agentId).refresh())?.agent.lastUsage;
   if (!u) return undefined;
   return { inputTokens: u.inputTokens, cachedInputTokens: u.cachedInputTokens, outputTokens: u.outputTokens, costUsd: u.totalCostUsd };
+}
+
+const TIMELINE_PAGE = 500;
+const TIMELINE_PAGES = 20; // shortcut: reads at most 10k entries per seat; page further if a seat ever outgrows it
+/** The seat session's subagents and background tasks, read page by page from the newest entry back to the oldest. */
+export async function seatExecution(paseo: PaseoApi, agentId: string): Promise<ExecItem[]> {
+  const t = paseo.agents.ref(agentId).timeline;
+  const pages: unknown[][] = [];
+  let p = await t.refetch({ direction: "tail", limit: TIMELINE_PAGE });
+  pages.unshift(p.entries);
+  while (p.hasOlder && p.startCursor && pages.length < TIMELINE_PAGES) {
+    p = await t.refetch({ direction: "before", cursor: p.startCursor, limit: TIMELINE_PAGE });
+    pages.unshift(p.entries);
+  }
+  return executionOf(pages.flat() as Parameters<typeof executionOf>[0]);
 }

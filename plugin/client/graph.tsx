@@ -7,6 +7,7 @@ import { fitNodeWidth, GY, H, layout, type Pt, W_MAX } from "./graph-layout";
 import { scriptOf, waitLine } from "./wait";
 import { pinnedProfile, StatusLabel, STATUS_LABEL, statusTone, T, useUi } from "./ui";
 import { blinded } from "../shared/templates";
+import { execBadge, useExecution } from "./execution";
 import { hasRejectFinding } from "../shared/rework";
 
 const STROKE = 2;
@@ -35,6 +36,7 @@ function StepCard({ f, id, selected, dim, onSelect, absolute, width = W_MAX }: {
   const [focus, setFocus] = useState(false);
   const n = f.nodes[id];
   const wl = waitLine(f, n, snap.now);
+  const agents = execBadge(useExecution(f), id);
   return (
     <Pressable
       testID={`step-${id}`}
@@ -60,7 +62,7 @@ function StepCard({ f, id, selected, dim, onSelect, absolute, width = W_MAX }: {
           </View>
           <T size="sm" muted lines={1} style={{ lineHeight: 14 }}>{providerOf(f, n) || " "}</T>
           {/* The status word stays in text here: the dot alone would carry it by color only. */}
-          <T size="sm" muted lines={1} style={{ fontSize: 11, lineHeight: 13 }}>{[STATUS_LABEL[n.status], wl || reasonOf(f, n)].filter(Boolean).join(" · ")}</T>
+          <T size="sm" muted lines={1} style={{ fontSize: 11, lineHeight: 13 }}>{[STATUS_LABEL[n.status], agents, wl || reasonOf(f, n)].filter(Boolean).join(" · ")}</T>
         </>
       ) : (
         <>
@@ -72,6 +74,7 @@ function StepCard({ f, id, selected, dim, onSelect, absolute, width = W_MAX }: {
           <T size="sm" muted lines={3}>{reasonOf(f, n) || " "}</T>
           {n.usage?.turns ? <T size="sm" muted lines={1}>{`Usage ${usageShort(n.usage)} tokens`}</T> : null}
           {wl ? <T size="sm" muted lines={1}>{wl}</T> : null}
+          {agents ? <T size="sm" muted lines={1}>{`Started ${agents}`}</T> : null}
         </>
       )}
     </Pressable>

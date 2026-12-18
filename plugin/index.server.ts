@@ -4,7 +4,7 @@ import { probeEnabled, startProbe } from "./server/probe";
 import { FlowsRuntime } from "./server/runtime";
 import { log } from "./server/log";
 import { REPORT_TOOL, ReportToolInput } from "./shared/report";
-import { ActRpc, AddProfileRpc, CatalogRpc, DeleteDraftRpc, DevCheckRpc, ScriptsRpc, DevPermissionRpc, DevTurnRpc, LaunchRpc, RequestPlanRpc, SaveProfileRpc, SetProfileEnabledRpc, SnapshotRpc, StartNextFlowRpc, WatchSub } from "./shared/rpc";
+import { ActRpc, AddProfileRpc, CatalogRpc, DeleteDraftRpc, DevCheckRpc, ScriptsRpc, DevPermissionRpc, DevTurnRpc, ExecutionRpc, LaunchRpc, RequestPlanRpc, SaveProfileRpc, SetProfileEnabledRpc, SnapshotRpc, StartNextFlowRpc, WatchSub } from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
   const rt = new FlowsRuntime();
@@ -27,6 +27,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(DevPermissionRpc, async (input, { paseo }) => (attach(paseo), rt.devPermission(input.flowId, input.nodeId)));
   server.handle(DevCheckRpc, async (input, { paseo }) => (attach(paseo), rt.devCheck(input.flowId, input.waitId, input.result)));
   server.handle(ScriptsRpc, async (input, { paseo }) => (attach(paseo), rt.scripts(input.draftId, input.names)));
+  server.handle(ExecutionRpc, async (input, { paseo }) => (attach(paseo), rt.execution(input.flowId)));
   server.handle(DeleteDraftRpc, async (input, { paseo }) => (attach(paseo), rt.deleteDraft(input.draftId)));
   server.handle(WatchSub, (_i, { paseo, push }) => {
     attach(paseo);

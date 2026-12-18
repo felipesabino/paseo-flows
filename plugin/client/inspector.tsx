@@ -15,6 +15,7 @@ import { hasRejectFinding, MAX_REWORK_ROUNDS, reworkStatus } from "../shared/rew
 import { DevPermissionRpc, DevTurnRpc } from "../shared/rpc";
 import { blinded, isCandidateGate, roleOf, VALIDATION_WALKTHROUGH } from "../shared/templates";
 import { NextFlowCard } from "./next-flow";
+import { ExecutionTree } from "./execution";
 import { Btn, Card, ErrorText, Field, Option, Outgoing, pinnedProfile, Row, Section, StatusLabel, T, useAct, useUi } from "./ui";
 
 const FOLLOW_UPS = ["Summarize what changed since your last report.", "Show the primary source for each claim.", "Stop and report what you have now."];
@@ -89,6 +90,7 @@ export function Inspector({ f, id, navigation, onGoInbox, onStartedFlow }: { f: 
           {closedPerms.map((a) => <T key={a.id} size="sm" muted>{`${a.question.replace("Waiting for permission: ", "Permission ")} · ${a.resolution ?? a.status}`}</T>)}
         </Section>
       ) : null}
+      {seat ? <ExecutionTree f={f} id={id} /> : null}
       {n.artifact ? <T size="sm" muted mono>{`Artifact r${n.artifact.rev} · ${n.artifact.digest}`}</T> : null}
       {summaryText ? <Section title="Summary"><T>{summaryText}</T></Section> : null}
       {nextPlan.status === "valid" ? <NextFlowCard f={f} nodeId={id} plan={nextPlan.plan} onStartedFlow={onStartedFlow} testID="inspector-next-flow" buttonTestID="start-next-flow" /> : null}

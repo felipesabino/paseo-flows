@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Flow, Origin, Plan, Profile } from "./domain";
 import { PlanNodeSchema, PlanSchema, ProfileSchema } from "./domain";
 import { ReportSchema } from "./report";
+import type { ExecutionView } from "./execution";
 
 export type DraftView = { id: string; origin: Origin; goal: string; status: "requested" | "proposed" | "invalid" | "launched"; plan?: Plan; error?: string; created: number };
 /** Everything the screens render. The client never computes engine state itself. */
@@ -77,3 +78,5 @@ export type ScriptView = { ok: true; name: string; path: string; content: string
 export const ScriptsRpc = defineRpc({ name: "flows.scripts", input: z.object({ draftId: z.string(), names: z.array(z.string().max(80)).max(20) }), output: z.custom<{ scripts: ScriptView[]; dir?: string }>((v) => typeof v === "object" && v !== null) });
 /** Deletes a draft that was never launched. */
 export const DeleteDraftRpc = defineRpc({ name: "flows.delete-draft", input: z.object({ draftId: z.string() }), output: z.object({ deleted: z.boolean(), rejected: z.string().optional() }) });
+/** Each seat session's in-process subagents and background tasks, by node, read from the seat timelines. Empty in dry run. */
+export const ExecutionRpc = defineRpc({ name: "flows.execution", input: z.object({ flowId }), output: z.custom<ExecutionView>((v) => typeof v === "object" && v !== null) });

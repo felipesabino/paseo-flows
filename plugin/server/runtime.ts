@@ -13,7 +13,9 @@ import { checkDraft, disableRefusal, enableRefusal, type HostCatalog, latestProf
 import type { Adapter } from "./engine/runner";
 import { Runner } from "./engine/runner";
 import type { Report } from "../shared/report";
-import { describePermission, lastTurnText, lastTurnUsage, PaseoAdapter, pendingPermissions, workspaceDir } from "./paseo-adapter";
+import { describePermission, lastTurnText, lastTurnUsage, PaseoAdapter, pendingPermissions, seatExecution, workspaceDir } from "./paseo-adapter";
+import type { ExecItem, ExecutionView } from "../shared/execution";
+import { midTurn } from "./engine/nodes";
 import { inspectScript, listScripts, type ScriptInfo, stopScripts } from "./scripts";
 import { DEMO_PLANS, DryAdapter, type DryCheck, type DryOp, dryScript } from "./dry";
 import { DRY_OPS } from "../shared/rpc";
@@ -194,6 +196,29 @@ export class FlowsRuntime {
       this.changed();
     }
     return res;
+  }
+
+  /** Finished sessions do not change: their items are read once. A live session is read again on each call. */
+  private execCache = new Map<string, ExecItem[]>();
+  /** Each seat session's subagents and background tasks, by node. A candidate still blind shows nothing: subagents would reveal its provider. */
+  async execution(flowId: string): Promise<ExecutionView> {
+    const f = this.store.state.flows[flowId];
+    if (!f || this.dry || !this.paseo) return {};
+    const out: ExecutionView = {};
+    await Promise.all(Object.values(f.nodes).filter((n) => n.spec.kind === "seat" && !blinded(f, n.spec.id)).map(async (n) => {
+      const seats = new Map<string, number[]>();
+      for (const a of n.attempts.map((id) => f.attempts[id])) if (a.agentId) seats.set(a.agentId, [...(seats.get(a.agentId) ?? []), a.n]);
+      const live = midTurn(f, n) ? [...seats.keys()].at(-1) : undefined; // only the latest session can still be running
+      out[n.spec.id] = await Promise.all([...seats].map(async ([agentId, attempts]) => {
+        let items = this.execCache.get(agentId);
+        if (!items || agentId === live) {
+          items = await seatExecution(this.paseo!, agentId).catch((e) => (log.error("execution read failed", e), []));
+          if (agentId !== live && !items.some((i) => i.status === "running")) this.execCache.set(agentId, items); // a background task can outlive the turn
+        }
+        return { agentId, attempts, items };
+      }));
+    }));
+    return out;
   }
 
   /** The host's providers, and each one's models. Dry run: the fixed catalog. */
